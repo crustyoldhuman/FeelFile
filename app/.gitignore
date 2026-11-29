@@ -1,0 +1,26 @@
+# Built application files
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Gradle and build outputs
+.gradle/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local configuration and secrets
+local.properties
+key.properties
+*.jks
+*.keystore
+
+# IDE and OS files
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+*.hprof

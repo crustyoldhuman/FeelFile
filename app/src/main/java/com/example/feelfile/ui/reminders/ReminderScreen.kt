@@ -1,0 +1,499 @@
+package com.example.feelfile.ui.reminders
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.example.feelfile.ui.theme.FeelFileTheme
+import java.time.DayOfWeek
+
+@Composable
+fun RemindersScreen(
+    uiState: RemindersUiState,
+    onDayToggle: (DayOfWeek) -> Unit,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit,
+    onMinuteSelect: (Int) -> Unit,
+    onAmPmSelect: (Boolean) -> Unit,
+    onAddReminder: () -> Unit,
+    onToggleReminderEnabled: (Long, Boolean) -> Unit,
+    onDeleteReminder: (Long) -> Unit,
+    onRequestNotificationPermission: () -> Unit,
+    onRequestExactAlarmPermission: () -> Unit,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            TextButton(
+                onClick = onBackClick,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                Text(text = "← Back")
+            }
+
+            Text(
+                text = "Set Reminders",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        HorizontalDivider()
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!uiState.hasNotificationPermission) {
+                item(key = "notification_permission_banner") {
+                    PermissionBanner(
+                        message = "Notification permission is required for reminders to appear.",
+                        buttonLabel = "Allow Notifications",
+                        onActionClick = onRequestNotificationPermission
+                    )
+                }
+            }
+
+            if (!uiState.canScheduleExactAlarms) {
+                item(key = "exact_alarm_permission_banner") {
+                    PermissionBanner(
+                        message = "Alarms & reminders access is required for reminders to fire on time.",
+                        buttonLabel = "Allow Exact Alarms",
+                        onActionClick = onRequestExactAlarmPermission
+                    )
+                }
+            }
+
+            item(key = "reminder_creator") {
+                ReminderCreatorCard(
+                    selectedDays = uiState.selectedDays,
+                    hour12 = uiState.hour12,
+                    minute = uiState.minute,
+                    isPm = uiState.isPm,
+                    errorMessage = uiState.errorMessage,
+                    onDayToggle = onDayToggle,
+                    onHourChange = onHourChange,
+                    onMinuteChange = onMinuteChange,
+                    onMinuteSelect = onMinuteSelect,
+                    onAmPmSelect = onAmPmSelect,
+                    onAddReminder = onAddReminder
+                )
+            }
+
+            item(key = "scheduled_header") {
+                Text(
+                    text = "Scheduled Reminders",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+
+            if (uiState.reminders.isEmpty()) {
+                item(key = "empty_reminders") {
+                    Text(
+                        text = "No reminders set yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            } else {
+                items(
+                    items = uiState.reminders,
+                    key = { it.id }
+                ) { reminder ->
+                    ReminderItemCard(
+                        reminder = reminder,
+                        onToggleEnabled = { enabled ->
+                            onToggleReminderEnabled(reminder.id, enabled)
+                        },
+                        onDelete = { onDeleteReminder(reminder.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PermissionBanner(
+    message: String,
+    buttonLabel: String,
+    onActionClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedButton(onClick = onActionClick) {
+                Text(text = buttonLabel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderCreatorCard(
+    selectedDays: Set<DayOfWeek>,
+    hour12: Int,
+    minute: Int,
+    isPm: Boolean,
+    errorMessage: String?,
+    onDayToggle: (DayOfWeek) -> Unit,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit,
+    onMinuteSelect: (Int) -> Unit,
+    onAmPmSelect: (Boolean) -> Unit,
+    onAddReminder: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                RemindersViewModel.DAYS_SUNDAY_TO_SATURDAY.forEach { day ->
+                    val isSelected = day in selectedDays
+                    DaySelectorChip(
+                        label = RemindersViewModel.shortDayLabel(day),
+                        isSelected = isSelected,
+                        onClick = { onDayToggle(day) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TimeUnitStepper(
+                    value = hour12.toString().padStart(2, '0'),
+                    onIncrement = { onHourChange(1) },
+                    onDecrement = { onHourChange(-1) }
+                )
+
+                Text(
+                    text = ":",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+
+                TimeUnitStepper(
+                    value = minute.toString().padStart(2, '0'),
+                    onIncrement = { onMinuteChange(1) },
+                    onDecrement = { onMinuteChange(-1) }
+                )
+
+                Spacer(modifier = Modifier.width(16.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AmPmChip(
+                        label = "AM",
+                        isSelected = !isPm,
+                        onClick = { onAmPmSelect(false) }
+                    )
+                    AmPmChip(
+                        label = "PM",
+                        isSelected = isPm,
+                        onClick = { onAmPmSelect(true) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            ) {
+                listOf(0, 15, 30, 45).forEach { presetMinute ->
+                    val isSelected = minute == presetMinute
+                    Surface(
+                        onClick = { onMinuteSelect(presetMinute) },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        contentColor = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    ) {
+                        Text(
+                            text = ":${presetMinute.toString().padStart(2, '0')}",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Button(
+                onClick = onAddReminder,
+                enabled = selectedDays.isNotEmpty(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text(text = "Add Reminder")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaySelectorChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = if (isSelected) {
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = border,
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp)
+        )
+    }
+}
+
+@Composable
+private fun TimeUnitStepper(
+    value: String,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        OutlinedButton(
+            onClick = onIncrement,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(text = "▲")
+        }
+
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+
+        OutlinedButton(
+            onClick = onDecrement,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            Text(text = "▼")
+        }
+    }
+}
+
+@Composable
+private fun AmPmChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        contentColor = if (isSelected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        border = if (isSelected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = modifier
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun ReminderItemCard(
+    reminder: ReminderListItem,
+    onToggleEnabled: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = reminder.formattedTime,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = reminder.formattedDays,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Switch(
+                checked = reminder.isEnabled,
+                onCheckedChange = onToggleEnabled
+            )
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            TextButton(onClick = onDelete) {
+                Text(text = "Delete")
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun RemindersScreenPreview() {
+    FeelFileTheme {
+        RemindersScreen(
+            uiState = RemindersUiState(
+                reminders = listOf(
+                    ReminderListItem(
+                        id = 1L,
+                        formattedTime = "9:00 AM",
+                        formattedDays = "Sun, Wed, Fri",
+                        isEnabled = true
+                    ),
+                    ReminderListItem(
+                        id = 2L,
+                        formattedTime = "8:30 PM",
+                        formattedDays = "Every day",
+                        isEnabled = false
+                    )
+                ),
+                selectedDays = setOf(DayOfWeek.MONDAY, DayOfWeek.THURSDAY)
+            ),
+            onDayToggle = {},
+            onHourChange = {},
+            onMinuteChange = {},
+            onMinuteSelect = {},
+            onAmPmSelect = {},
+            onAddReminder = {},
+            onToggleReminderEnabled = { _, _ -> },
+            onDeleteReminder = {},
+            onRequestNotificationPermission = {},
+            onRequestExactAlarmPermission = {},
+            onBackClick = {}
+        )
+    }
+}
