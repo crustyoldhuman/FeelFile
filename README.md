@@ -1,5 +1,7 @@
-# <p align=center>FeelFile v1.0
-<p align=center><img width="100" alt="Icon" src="https://github.com/user-attachments/assets/3ce5b29f-c2e5-41e6-abc5-f381509d0aa4" /></p>
+<h1 align="center">
+  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/3ce5b29f-c2e5-41e6-abc5-f381509d0aa4" />
+  FeelFile v1.0
+</h1>
 
 <p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.</p>
 
