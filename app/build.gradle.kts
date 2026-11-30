@@ -4,13 +4,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.feelfile"
+    namespace = "com.crustyoldhuman.feelfile"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.feelfile"
+        applicationId = "com.crustyoldhuman.feelfile"
         minSdk = 29
         targetSdk = 37
         versionCode = 1

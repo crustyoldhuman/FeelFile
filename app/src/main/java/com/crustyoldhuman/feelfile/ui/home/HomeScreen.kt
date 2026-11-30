@@ -1,0 +1,533 @@
+package com.crustyoldhuman.feelfile.ui.home
+
+import android.provider.Settings
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
+import com.crustyoldhuman.feelfile.R
+import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
+import kotlin.random.Random
+import kotlinx.coroutines.isActive
+
+private const val BUTTON_HUE_CYCLE_SECONDS = 36f
+private const val BUTTON_MIN_FRAME_INTERVAL_NANOS = 40_000_000L
+private val BUTTON_START_HUE_DEGREES: Float = Random.nextFloat() * 360f
+private const val BUTTON_GRADIENT_HUE_SPREAD = 36f
+private const val BUTTON_STAGGER_HUE_DEGREES = 22f
+
+private const val LIGHT_BUTTON_SATURATION = 0.32f
+private const val LIGHT_BUTTON_LIGHTNESS = 0.34f
+private const val LIGHT_BUTTON_ALPHA = 1.0f
+
+private const val DARK_BUTTON_SATURATION = 0.38f
+private const val DARK_BUTTON_LIGHTNESS = 0.38f
+private const val DARK_BUTTON_ALPHA = 1.0f
+
+@Composable
+fun HomeScreen(
+    uiState: HomeUiState,
+    onInfoClick: () -> Unit,
+    onDismissInfoDialog: () -> Unit,
+    onOpenEmojiLicenseClick: () -> Unit,
+    onDismissLicenseDialog: () -> Unit,
+    onFileFeelsClick: () -> Unit,
+    onViewHistoryClick: () -> Unit,
+    onSetRemindersClick: () -> Unit,
+    fileFeelsContent: @Composable (Modifier) -> Unit,
+    historyContent: @Composable (Modifier) -> Unit,
+    remindersContent: @Composable (Modifier) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val swirlPauseController = remember { SwirlPauseController() }
+
+    CompositionLocalProvider(LocalSwirlPauseController provides swirlPauseController) {
+        Box(modifier = modifier.fillMaxSize()) {
+            SwirlBackground(modifier = Modifier.fillMaxSize())
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground
+        ) { innerPadding ->
+            AnimatedContent(
+                targetState = uiState.activeDestination,
+                transitionSpec = {
+                    val transition = when {
+                        initialState == HomeDestination.HOME && targetState != HomeDestination.HOME -> {
+                            (slideInHorizontally(
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                initialOffsetX = { (it * 0.16f).toInt() }
+                            ) + fadeIn(tween(260, easing = FastOutSlowInEasing))) togetherWith
+                                    (slideOutHorizontally(
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { -(it * 0.08f).toInt() }
+                                    ) + fadeOut(tween(180)))
+                        }
+                        targetState == HomeDestination.HOME && initialState != HomeDestination.HOME -> {
+                            (slideInHorizontally(
+                                animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                initialOffsetX = { -(it * 0.10f).toInt() }
+                            ) + fadeIn(tween(240, easing = FastOutSlowInEasing))) togetherWith
+                                    (slideOutHorizontally(
+                                        animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                        targetOffsetX = { (it * 0.16f).toInt() }
+                                    ) + fadeOut(tween(180)))
+                        }
+                        else -> {
+                            fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                        }
+                    }
+                    transition.using(SizeTransform(clip = false))
+                },
+                label = "HomeDestinationTransition"
+            ) { destination ->
+                when (destination) {
+                    HomeDestination.HOME -> {
+                        HomeContent(
+                            title = uiState.title,
+                            onInfoClick = onInfoClick,
+                            onFileFeelsClick = onFileFeelsClick,
+                            onViewHistoryClick = onViewHistoryClick,
+                            onSetRemindersClick = onSetRemindersClick,
+                            modifier = Modifier.padding(innerPadding)
+                        )
+                    }
+                    HomeDestination.FILE_FEELS -> {
+                        fileFeelsContent(Modifier.padding(innerPadding))
+                    }
+                    HomeDestination.HISTORY -> {
+                        historyContent(Modifier.padding(innerPadding))
+                    }
+                    HomeDestination.REMINDERS -> {
+                        remindersContent(Modifier.padding(innerPadding))
+                    }
+                }
+            }
+        }
+
+            if (uiState.isInfoDialogVisible) {
+                FeelFileInfoDialog(
+                    onOpenEmojiLicenseClick = onOpenEmojiLicenseClick,
+                    onDismiss = onDismissInfoDialog
+                )
+            }
+
+            if (uiState.isLicenseDialogVisible) {
+                EmojiLicenseDialog(
+                    licenseText = uiState.licenseText,
+                    onDismiss = onDismissLicenseDialog
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeContent(
+    title: String,
+    onInfoClick: () -> Unit,
+    onFileFeelsClick: () -> Unit,
+    onViewHistoryClick: () -> Unit,
+    onSetRemindersClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val darkTheme = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val isPaused = LocalSwirlPauseController.current?.isPaused == true
+    val hueProgress = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(context, isPaused) {
+        if (isPaused) return@LaunchedEffect
+
+        val animatorScale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+        if (animatorScale == 0f) return@LaunchedEffect
+
+        var lastRenderNanos = 0L
+        while (isActive) {
+            withFrameNanos { frameNanos ->
+                if (lastRenderNanos == 0L) {
+                    lastRenderNanos = frameNanos
+                } else {
+                    val deltaNanos = frameNanos - lastRenderNanos
+                    if (deltaNanos >= BUTTON_MIN_FRAME_INTERVAL_NANOS) {
+                        val deltaSeconds = (deltaNanos / 1_000_000_000f).coerceAtMost(0.1f)
+                        val deltaProgress = (deltaSeconds * animatorScale) / BUTTON_HUE_CYCLE_SECONDS
+                        hueProgress.floatValue = (hueProgress.floatValue + deltaProgress) % 1f
+                        lastRenderNanos = frameNanos
+                    }
+                }
+            }
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineLarge,
+                color = if (darkTheme) Color.White else Color.Black,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(modifier = Modifier.height(48.dp))
+
+            HueShiftingButton(
+                label = "File your Feels",
+                iconRes = R.drawable.ic_file_cabinet,
+                darkTheme = darkTheme,
+                hueOffsetDegrees = 0f,
+                progressProvider = { hueProgress.floatValue },
+                onClick = onFileFeelsClick
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HueShiftingButton(
+                label = "View History",
+                iconRes = R.drawable.ic_folder_search,
+                darkTheme = darkTheme,
+                hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES,
+                progressProvider = { hueProgress.floatValue },
+                onClick = onViewHistoryClick
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            HueShiftingButton(
+                label = "Set Reminders",
+                iconRes = R.drawable.ic_alarm_clock,
+                darkTheme = darkTheme,
+                hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES * 2f,
+                progressProvider = { hueProgress.floatValue },
+                onClick = onSetRemindersClick
+            )
+        }
+
+        TextButton(
+            onClick = onInfoClick,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(text = "FeelFile Info")
+        }
+    }
+}
+
+@Composable
+private fun HueShiftingButton(
+    label: String,
+    @DrawableRes iconRes: Int,
+    darkTheme: Boolean,
+    hueOffsetDegrees: Float,
+    progressProvider: () -> Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val buttonShape = RoundedCornerShape(12.dp)
+    val buttonTextStyle = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
+    val saturation = if (darkTheme) DARK_BUTTON_SATURATION else LIGHT_BUTTON_SATURATION
+    val lightness = if (darkTheme) DARK_BUTTON_LIGHTNESS else LIGHT_BUTTON_LIGHTNESS
+    val alpha = if (darkTheme) DARK_BUTTON_ALPHA else LIGHT_BUTTON_ALPHA
+
+    Button(
+        onClick = onClick,
+        shape = buttonShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = Color.White
+        ),
+        border = BorderStroke(
+            width = 1.dp,
+            color = Color.White.copy(alpha = if (darkTheme) 0.22f else 0.16f)
+        ),
+        elevation = null,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(buttonShape)
+            .drawBehind {
+                val baseHue = BUTTON_START_HUE_DEGREES + progressProvider() * 360f + hueOffsetDegrees
+                val startColor = hslColor(baseHue, saturation, lightness, alpha)
+                val endColor = hslColor(baseHue + BUTTON_GRADIENT_HUE_SPREAD, saturation, lightness, alpha)
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(startColor, endColor),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                )
+            }
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = buttonTextStyle
+        )
+    }
+}
+
+private fun hslColor(
+    hueDegrees: Float,
+    saturation: Float,
+    lightness: Float,
+    alpha: Float
+): Color {
+    val wrappedHue = ((hueDegrees % 360f) + 360f) % 360f
+    return Color.hsl(
+        hue = wrappedHue,
+        saturation = saturation.coerceIn(0f, 1f),
+        lightness = lightness.coerceIn(0f, 1f),
+        alpha = alpha.coerceIn(0f, 1f)
+    )
+}
+
+@Composable
+private fun FeelFileInfoDialog(
+    onOpenEmojiLicenseClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val uriHandler = LocalUriHandler.current
+    val openUrl: (String) -> Unit = { url ->
+        runCatching { uriHandler.openUri(url) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "FeelFile v1.0.0",
+                        style = MaterialTheme.typography.titleLarge,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Created with love on 11/29/2026",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "by crustyoldhuman",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                InfoLinkText(
+                    label = "Microsoft Fluent 3D Emoji license",
+                    onClick = onOpenEmojiLicenseClick
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Like weird video games? Check out crusty below:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    InfoLinkText(
+                        label = "https://www.twitch.tv/crustyoldhuman",
+                        onClick = { openUrl("https://www.twitch.tv/crustyoldhuman") }
+                    )
+                    InfoLinkText(
+                        label = "https://www.youtube.com/@crustyoldhuman",
+                        onClick = { openUrl("https://www.youtube.com/@crustyoldhuman") }
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Check out my other programs on GitHub or the Microsoft store:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                    InfoLinkText(
+                        label = "Microsoft Store Apps",
+                        onClick = {
+                            openUrl("https://apps.microsoft.com/search/publisher?name=crustyoldhuman")
+                        }
+                    )
+                    InfoLinkText(
+                        label = "GitHub projects",
+                        onClick = { openUrl("https://github.com/crustyoldhuman") }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun InfoLinkText(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            textDecoration = TextDecoration.Underline
+        ),
+        color = MaterialTheme.colorScheme.primary,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun EmojiLicenseDialog(
+    licenseText: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
+        title = {
+            Text(
+                text = "Microsoft Fluent 3D Emoji License",
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = licenseText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Close")
+            }
+        }
+    )
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun HomeScreenPreview() {
+    FeelFileTheme {
+        HomeScreen(
+            uiState = HomeUiState(),
+            onInfoClick = {},
+            onDismissInfoDialog = {},
+            onOpenEmojiLicenseClick = {},
+            onDismissLicenseDialog = {},
+            onFileFeelsClick = {},
+            onViewHistoryClick = {},
+            onSetRemindersClick = {},
+            fileFeelsContent = {},
+            historyContent = {},
+            remindersContent = {}
+        )
+    }
+}
