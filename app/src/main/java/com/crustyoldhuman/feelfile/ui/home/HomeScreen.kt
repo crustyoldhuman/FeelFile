@@ -251,7 +251,7 @@ private fun HomeContent(
             Spacer(modifier = Modifier.height(16.dp))
 
             HueShiftingButton(
-                label = "View History",
+                label = "View your Files",
                 iconRes = R.drawable.ic_folder_search,
                 darkTheme = darkTheme,
                 hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES,
