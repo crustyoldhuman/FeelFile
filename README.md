@@ -6,7 +6,7 @@
 <p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.</p>
 
 <p align=center>
-<img width="200" src="https://github.com/user-attachments/assets/72382d51-aff5-4007-a0ef-abf935c36616" />
+<img width="200" src="https://github.com/user-attachments/assets/117b005e-cdd4-4ada-b932-e61e5a9c5ccb" />
 </p>
 
 ## Features
