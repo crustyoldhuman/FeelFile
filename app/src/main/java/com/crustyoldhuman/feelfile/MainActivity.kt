@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +27,7 @@ import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsScreen
 import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsViewModel
 import com.crustyoldhuman.feelfile.ui.history.HistoryScreen
 import com.crustyoldhuman.feelfile.ui.history.HistoryViewModel
+import com.crustyoldhuman.feelfile.ui.home.HomeDestination
 import com.crustyoldhuman.feelfile.ui.home.HomeScreen
 import com.crustyoldhuman.feelfile.ui.home.HomeViewModel
 import com.crustyoldhuman.feelfile.ui.reminders.RemindersScreen
@@ -101,6 +103,13 @@ class MainActivity : ComponentActivity() {
                     val fileName = historyUiState.pendingExportFileName ?: return@LaunchedEffect
                     historyViewModel.onExportPickerLaunched()
                     exportHistoryLauncher.launch(fileName)
+                }
+
+                BackHandler(enabled = homeUiState.activeDestination != HomeDestination.HOME) {
+                    if (homeUiState.activeDestination == HomeDestination.HISTORY) {
+                        historyViewModel.onFinishEditing()
+                    }
+                    homeViewModel.onNavigateHome()
                 }
 
                 HomeScreen(
