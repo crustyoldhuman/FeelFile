@@ -3,9 +3,12 @@ package com.crustyoldhuman.feelfile.ui.filefeels
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
+import com.crustyoldhuman.feelfile.model.EmotionSortMode
 
 data class FileFeelsUiState(
-    val groupedEmotions: Map<EmotionCategory, List<Emotion>> = EmotionCatalog.groupedByCategory(),
+    val sortMode: EmotionSortMode = EmotionSortMode.GROUPED,
+    val emotionSections: Map<EmotionCategory, List<List<Emotion>>> =
+        EmotionCatalog.sectionsByCategory(EmotionSortMode.GROUPED),
     val selectedEmotionIds: Set<String> = emptySet(),
     val collapsedCategories: Set<EmotionCategory> = emptySet(),
     val isSaving: Boolean = false,

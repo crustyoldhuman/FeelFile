@@ -3,6 +3,7 @@ package com.crustyoldhuman.feelfile.data
 import android.content.Context
 import androidx.core.content.edit
 import com.crustyoldhuman.feelfile.model.EmotionCategory
+import com.crustyoldhuman.feelfile.model.EmotionSortMode
 import com.crustyoldhuman.feelfile.model.FeelEntry
 import com.crustyoldhuman.feelfile.model.FeelReminder
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,17 @@ class FeelLogRepository private constructor(
                 KEY_COLLAPSED_EMOTION_CATEGORIES,
                 categories.mapTo(HashSet()) { it.name }
             )
+        }
+    }
+
+    fun getEmotionSortMode(): EmotionSortMode {
+        val stored = prefs.getString(KEY_EMOTION_SORT_MODE, null) ?: return EmotionSortMode.GROUPED
+        return runCatching { EmotionSortMode.valueOf(stored) }.getOrDefault(EmotionSortMode.GROUPED)
+    }
+
+    fun setEmotionSortMode(sortMode: EmotionSortMode) {
+        prefs.edit {
+            putString(KEY_EMOTION_SORT_MODE, sortMode.name)
         }
     }
 
@@ -143,6 +155,7 @@ class FeelLogRepository private constructor(
         private const val PREFS_NAME = "feelfile_prefs"
         private const val KEY_SKIP_DELETE_CONFIRM = "skip_delete_entry_confirm"
         private const val KEY_COLLAPSED_EMOTION_CATEGORIES = "collapsed_emotion_categories"
+        private const val KEY_EMOTION_SORT_MODE = "emotion_sort_mode"
         private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
 
         @Volatile

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
+import com.crustyoldhuman.feelfile.model.EmotionSortMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,11 +18,31 @@ class FileFeelsViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        FileFeelsUiState(
-            collapsedCategories = repository.getCollapsedEmotionCategories()
-        )
+        run {
+            val initialSortMode = repository.getEmotionSortMode()
+            FileFeelsUiState(
+                sortMode = initialSortMode,
+                emotionSections = EmotionCatalog.sectionsByCategory(initialSortMode),
+                collapsedCategories = repository.getCollapsedEmotionCategories()
+            )
+        }
     )
     val uiState: StateFlow<FileFeelsUiState> = _uiState.asStateFlow()
+
+    fun onSortModeToggled() {
+        var updatedSortMode = EmotionSortMode.GROUPED
+        _uiState.update { current ->
+            updatedSortMode = when (current.sortMode) {
+                EmotionSortMode.GROUPED -> EmotionSortMode.ALPHABETICAL
+                EmotionSortMode.ALPHABETICAL -> EmotionSortMode.GROUPED
+            }
+            current.copy(
+                sortMode = updatedSortMode,
+                emotionSections = EmotionCatalog.sectionsByCategory(updatedSortMode)
+            )
+        }
+        repository.setEmotionSortMode(updatedSortMode)
+    }
 
     fun onCategoryToggled(category: EmotionCategory) {
         var updatedCollapsed: Set<EmotionCategory> = emptySet()

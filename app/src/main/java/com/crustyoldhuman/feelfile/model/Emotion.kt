@@ -8,6 +8,11 @@ enum class EmotionCategory(val displayName: String) {
     NEGATIVE("Negative")
 }
 
+enum class EmotionSortMode {
+    GROUPED,
+    ALPHABETICAL
+}
+
 data class Emotion(
     val id: String,
     val label: String,

@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     fileFeelsContent = { contentModifier ->
                         FileFeelsScreen(
                             uiState = fileFeelsUiState,
+                            onToggleSortMode = fileFeelsViewModel::onSortModeToggled,
                             onCategoryToggle = fileFeelsViewModel::onCategoryToggled,
                             onEmotionToggle = fileFeelsViewModel::onEmotionToggled,
                             onClearSelection = fileFeelsViewModel::onClearSelection,
