@@ -21,9 +21,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.random.Random
 
 private data class SwirlOrb(
     val primaryColor: Color,
@@ -45,6 +47,9 @@ private data class SwirlOrb(
 private const val CYCLE_SECONDS = 120f
 private const val MIN_FRAME_INTERVAL_NANOS = 40_000_000L
 private const val TWO_PI = (2.0 * PI).toFloat()
+
+private val SWIRL_START_ELAPSED_SECONDS: Float = Random.nextFloat() * CYCLE_SECONDS
+private val SWIRL_START_HUE_SHIFT_DEGREES: Float = Random.nextFloat() * 360f
 
 private const val LIGHT_BASE_BRIGHTNESS = 0.97f
 private const val LIGHT_ORB_BRIGHTNESS = 0.84f
@@ -124,6 +129,47 @@ private val LightOrbs = listOf(
     )
 )
 
+private val SWIRL_ORB_COLOR_ORDER: List<Int> = LightOrbs.indices.shuffled()
+private val SWIRL_ORB_PHASE_X_OFFSETS: List<Float> = List(LightOrbs.size) { Random.nextFloat() * TWO_PI }
+private val SWIRL_ORB_PHASE_Y_OFFSETS: List<Float> = List(LightOrbs.size) { Random.nextFloat() * TWO_PI }
+private val SWIRL_ORB_COLOR_PHASE_OFFSETS: List<Float> = List(LightOrbs.size) { Random.nextFloat() * TWO_PI }
+
+private fun Color.withLaunchHueShift(): Color {
+    val maxChannel = maxOf(red, green, blue)
+    val minChannel = minOf(red, green, blue)
+    val delta = maxChannel - minChannel
+    val lightness = (maxChannel + minChannel) * 0.5f
+
+    if (delta <= 1e-6f) return this
+
+    val saturation = delta / (1f - abs(2f * lightness - 1f))
+    val rawHue = when (maxChannel) {
+        red -> ((green - blue) / delta) % 6f
+        green -> ((blue - red) / delta) + 2f
+        else -> ((red - green) / delta) + 4f
+    } * 60f
+
+    val shiftedHue = (((rawHue + SWIRL_START_HUE_SHIFT_DEGREES) % 360f) + 360f) % 360f
+    return Color.hsl(
+        hue = shiftedHue,
+        saturation = saturation.coerceIn(0f, 1f),
+        lightness = lightness.coerceIn(0f, 1f),
+        alpha = alpha
+    )
+}
+
+private fun List<SwirlOrb>.withLaunchRandomization(): List<SwirlOrb> =
+    mapIndexed { index, orb ->
+        val colorSource = this[SWIRL_ORB_COLOR_ORDER[index]]
+        orb.copy(
+            primaryColor = colorSource.primaryColor.withLaunchHueShift(),
+            secondaryColor = colorSource.secondaryColor.withLaunchHueShift(),
+            phaseX = orb.phaseX + SWIRL_ORB_PHASE_X_OFFSETS[index],
+            phaseY = orb.phaseY + SWIRL_ORB_PHASE_Y_OFFSETS[index],
+            colorPhase = orb.colorPhase + SWIRL_ORB_COLOR_PHASE_OFFSETS[index]
+        )
+    }
+
 private fun Color.adjustLightTheme(
     brightness: Float,
     contrast: Float,
@@ -152,21 +198,23 @@ private val TunedLightBaseColor = LightBaseColor.adjustLightTheme(
     saturation = 1f
 )
 
-private val TunedLightOrbs = LightOrbs.map { orb ->
-    orb.copy(
-        primaryColor = orb.primaryColor.adjustLightTheme(
-            brightness = LIGHT_ORB_BRIGHTNESS,
-            contrast = LIGHT_ORB_CONTRAST,
-            saturation = LIGHT_ORB_SATURATION
-        ),
-        secondaryColor = orb.secondaryColor.adjustLightTheme(
-            brightness = LIGHT_ORB_BRIGHTNESS,
-            contrast = LIGHT_ORB_CONTRAST,
-            saturation = LIGHT_ORB_SATURATION
-        ),
-        maxAlpha = (orb.maxAlpha * LIGHT_ORB_ALPHA_SCALE).coerceIn(0f, 1f)
-    )
-}
+private val TunedLightOrbs = LightOrbs
+    .withLaunchRandomization()
+    .map { orb ->
+        orb.copy(
+            primaryColor = orb.primaryColor.adjustLightTheme(
+                brightness = LIGHT_ORB_BRIGHTNESS,
+                contrast = LIGHT_ORB_CONTRAST,
+                saturation = LIGHT_ORB_SATURATION
+            ),
+            secondaryColor = orb.secondaryColor.adjustLightTheme(
+                brightness = LIGHT_ORB_BRIGHTNESS,
+                contrast = LIGHT_ORB_CONTRAST,
+                saturation = LIGHT_ORB_SATURATION
+            ),
+            maxAlpha = (orb.maxAlpha * LIGHT_ORB_ALPHA_SCALE).coerceIn(0f, 1f)
+        )
+    }
 
 private val DarkOrbs = listOf(
     SwirlOrb(
@@ -235,6 +283,8 @@ private val DarkOrbs = listOf(
     )
 )
 
+private val RandomizedDarkOrbs = DarkOrbs.withLaunchRandomization()
+
 @Stable
 class SwirlPauseController {
     private val _isPaused = mutableStateOf(false)
@@ -256,7 +306,7 @@ fun SwirlBackground(
     darkTheme: Boolean = isSystemInDarkTheme()
 ) {
     val context = LocalContext.current
-    val elapsedSeconds = remember { mutableFloatStateOf(0f) }
+    val elapsedSeconds = remember { mutableFloatStateOf(SWIRL_START_ELAPSED_SECONDS) }
     val isPaused = LocalSwirlPauseController.current?.isPaused == true
 
     LaunchedEffect(context, isPaused) {
@@ -290,7 +340,7 @@ fun SwirlBackground(
     }
 
     val baseColor = if (darkTheme) DarkBaseColor else TunedLightBaseColor
-    val orbs = if (darkTheme) DarkOrbs else TunedLightOrbs
+    val orbs = if (darkTheme) RandomizedDarkOrbs else TunedLightOrbs
     val midStopFactor = if (darkTheme) DARK_MID_STOP_FACTOR else LIGHT_MID_STOP_FACTOR
 
     Spacer(
