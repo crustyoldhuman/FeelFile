@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/3ce5b29f-c2e5-41e6-abc5-f381509d0aa4" />
+  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/ea829f26-7928-4ed6-ae2a-e0a38d256f98" />
   FeelFile v1.0
 </h1>
 
@@ -21,7 +21,7 @@
 
 ### History & Entry Management ("View History")
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
-- **Edit Mode & Deletion:** If you want to just an entry entirely, delete it from the record. It never happened. 
+- **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/94d2cac2-4c38-4ca2-8bb2-d7c3d8c9794c" /></p>
 
