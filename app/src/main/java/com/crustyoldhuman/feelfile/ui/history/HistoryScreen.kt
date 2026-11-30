@@ -5,6 +5,7 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,6 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -140,11 +145,11 @@ fun HistoryScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            TextButton(
+            IconButton(
                 onClick = onBackClick,
                 modifier = Modifier.align(Alignment.CenterStart)
             ) {
-                Text(text = "← Back")
+                BackArrowIcon()
             }
 
             Text(
@@ -1074,6 +1079,41 @@ private fun TrendsMonthlyBreakdownCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BackArrowIcon(modifier: Modifier = Modifier) {
+    val iconColor = LocalContentColor.current
+    Canvas(
+        modifier = modifier
+            .size(28.dp)
+            .semantics { contentDescription = "Back" }
+    ) {
+        val strokeWidth = 2.5.dp.toPx()
+        val cy = size.height / 2f
+        val leftX = size.width * 0.18f
+        val rightX = size.width * 0.82f
+        val wingX = size.width * 0.44f
+        val topY = size.height * 0.24f
+        val bottomY = size.height * 0.76f
+
+        val path = Path().apply {
+            moveTo(rightX, cy)
+            lineTo(leftX, cy)
+            moveTo(wingX, topY)
+            lineTo(leftX, cy)
+            lineTo(wingX, bottomY)
+        }
+        drawPath(
+            path = path,
+            color = iconColor,
+            style = Stroke(
+                width = strokeWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 

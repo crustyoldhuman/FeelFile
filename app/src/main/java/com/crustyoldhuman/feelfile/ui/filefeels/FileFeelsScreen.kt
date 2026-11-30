@@ -8,11 +8,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,10 +45,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -114,25 +124,28 @@ fun FileFeelsScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            TextButton(onClick = onBackClick) {
-                Text(text = "← Back")
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier.align(Alignment.CenterStart)
+            ) {
+                BackArrowIcon()
             }
 
             Text(
                 text = "File your Feels",
-                style = MaterialTheme.typography.titleMedium
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.align(Alignment.Center)
             )
 
             TextButton(
                 onClick = onClearSelection,
-                enabled = uiState.selectedEmotionIds.isNotEmpty() && !uiState.isSaving
+                enabled = uiState.selectedEmotionIds.isNotEmpty() && !uiState.isSaving,
+                modifier = Modifier.align(Alignment.CenterEnd)
             ) {
                 Text(text = "Clear")
             }
@@ -374,6 +387,41 @@ private fun EmotionChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun BackArrowIcon(modifier: Modifier = Modifier) {
+    val iconColor = LocalContentColor.current
+    Canvas(
+        modifier = modifier
+            .size(28.dp)
+            .semantics { contentDescription = "Back" }
+    ) {
+        val strokeWidth = 2.5.dp.toPx()
+        val cy = size.height / 2f
+        val leftX = size.width * 0.18f
+        val rightX = size.width * 0.82f
+        val wingX = size.width * 0.44f
+        val topY = size.height * 0.24f
+        val bottomY = size.height * 0.76f
+
+        val path = Path().apply {
+            moveTo(rightX, cy)
+            lineTo(leftX, cy)
+            moveTo(wingX, topY)
+            lineTo(leftX, cy)
+            lineTo(wingX, bottomY)
+        }
+        drawPath(
+            path = path,
+            color = iconColor,
+            style = Stroke(
+                width = strokeWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
         )
     }
 }

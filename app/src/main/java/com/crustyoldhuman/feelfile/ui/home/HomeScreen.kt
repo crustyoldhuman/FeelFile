@@ -13,6 +13,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -270,14 +271,20 @@ private fun HomeContent(
             )
         }
 
-        TextButton(
-            onClick = onInfoClick,
+        Text(
+            text = "FeelFile Info",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (darkTheme) Color(0xFFB0B0B0) else Color(0xFF555555),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
-        ) {
-            Text(text = "FeelFile Info")
-        }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onInfoClick
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
     }
 }
 

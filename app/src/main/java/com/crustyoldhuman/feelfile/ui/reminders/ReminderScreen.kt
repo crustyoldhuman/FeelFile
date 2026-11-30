@@ -1,6 +1,7 @@
 package com.crustyoldhuman.feelfile.ui.reminders
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -27,6 +31,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -56,11 +66,11 @@ fun RemindersScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            TextButton(
+            IconButton(
                 onClick = onBackClick,
                 modifier = Modifier.align(Alignment.CenterStart)
             ) {
-                Text(text = "← Back")
+                BackArrowIcon()
             }
 
             Text(
@@ -461,6 +471,41 @@ private fun ReminderItemCard(
                 Text(text = "Delete")
             }
         }
+    }
+}
+
+@Composable
+private fun BackArrowIcon(modifier: Modifier = Modifier) {
+    val iconColor = LocalContentColor.current
+    Canvas(
+        modifier = modifier
+            .size(28.dp)
+            .semantics { contentDescription = "Back" }
+    ) {
+        val strokeWidth = 2.5.dp.toPx()
+        val cy = size.height / 2f
+        val leftX = size.width * 0.18f
+        val rightX = size.width * 0.82f
+        val wingX = size.width * 0.44f
+        val topY = size.height * 0.24f
+        val bottomY = size.height * 0.76f
+
+        val path = Path().apply {
+            moveTo(rightX, cy)
+            lineTo(leftX, cy)
+            moveTo(wingX, topY)
+            lineTo(leftX, cy)
+            lineTo(wingX, bottomY)
+        }
+        drawPath(
+            path = path,
+            color = iconColor,
+            style = Stroke(
+                width = strokeWidth,
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
     }
 }
 
