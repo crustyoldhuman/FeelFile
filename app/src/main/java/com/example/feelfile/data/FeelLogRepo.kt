@@ -74,6 +74,23 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun getSelectedReminderDays(): Set<DayOfWeek> {
+        val stored = prefs.getStringSet(KEY_SELECTED_REMINDER_DAYS, null)
+            ?: return DayOfWeek.entries.toSet()
+        return stored.mapNotNull { name ->
+            runCatching { DayOfWeek.valueOf(name) }.getOrNull()
+        }.toSet()
+    }
+
+    fun setSelectedReminderDays(days: Set<DayOfWeek>) {
+        prefs.edit {
+            putStringSet(
+                KEY_SELECTED_REMINDER_DAYS,
+                days.mapTo(HashSet()) { it.name }
+            )
+        }
+    }
+
     suspend fun loadReminders() {
         val loaded = withContext(Dispatchers.IO) {
             dbHelper.getAllReminders()
@@ -126,6 +143,7 @@ class FeelLogRepository private constructor(
         private const val PREFS_NAME = "feelfile_prefs"
         private const val KEY_SKIP_DELETE_CONFIRM = "skip_delete_entry_confirm"
         private const val KEY_COLLAPSED_EMOTION_CATEGORIES = "collapsed_emotion_categories"
+        private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
 
         @Volatile
         private var instance: FeelLogRepository? = null

@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -31,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.feelfile.ui.theme.FeelFileCardDefaults
 import com.example.feelfile.ui.theme.FeelFileTheme
 import java.time.DayOfWeek
 
@@ -155,7 +155,10 @@ private fun PermissionBanner(
     onActionClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+    OutlinedCard(
+        colors = FeelFileCardDefaults.outlinedCardColors(),
+        modifier = modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -190,10 +193,7 @@ private fun ReminderCreatorCard(
     modifier: Modifier = Modifier
 ) {
     OutlinedCard(
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-            contentColor = MaterialTheme.colorScheme.onSurface
-        ),
+        colors = FeelFileCardDefaults.outlinedCardColors(),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -426,7 +426,10 @@ private fun ReminderItemCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+    OutlinedCard(
+        colors = FeelFileCardDefaults.outlinedCardColors(),
+        modifier = modifier.fillMaxWidth()
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

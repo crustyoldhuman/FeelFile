@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
         )[RemindersViewModel::class.java]
 
         refreshReminderPermissions()
+        if (savedInstanceState == null) {
+            handleLaunchIntent(intent)
+        }
 
         setContent {
             FeelFileTheme {
@@ -102,6 +105,10 @@ class MainActivity : ComponentActivity() {
 
                 HomeScreen(
                     uiState = homeUiState,
+                    onInfoClick = homeViewModel::onOpenInfoDialog,
+                    onDismissInfoDialog = homeViewModel::onDismissInfoDialog,
+                    onOpenEmojiLicenseClick = ::openEmojiLicense,
+                    onDismissLicenseDialog = homeViewModel::onDismissLicenseDialog,
                     onFileFeelsClick = homeViewModel::onFileFeelsClicked,
                     onViewHistoryClick = homeViewModel::onViewHistoryClicked,
                     onSetRemindersClick = {
@@ -176,10 +183,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         if (::remindersViewModel.isInitialized) {
             refreshReminderPermissions()
+        }
+    }
+
+    private fun handleLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        val launchedFromHistory =
+            (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (!launchedFromHistory &&
+            intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS, false)
+        ) {
+            intent.removeExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS)
+            historyViewModel.onFinishEditing()
+            homeViewModel.onFileFeelsClicked()
         }
     }
 
@@ -203,6 +229,21 @@ class MainActivity : ComponentActivity() {
                 "package:$packageName".toUri()
             )
             startActivity(intent)
+        }
+    }
+
+    private fun openEmojiLicense() {
+        lifecycleScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    assets.open("FLUENT_EMOJI_LICENSE.txt")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() }
+                }.getOrElse {
+                    "Unable to load license file."
+                }
+            }
+            homeViewModel.onLicenseLoaded(text)
         }
     }
 

@@ -46,6 +46,14 @@ private const val CYCLE_SECONDS = 120f
 private const val MIN_FRAME_INTERVAL_NANOS = 40_000_000L
 private const val TWO_PI = (2.0 * PI).toFloat()
 
+private const val LIGHT_BASE_BRIGHTNESS = 0.97f
+private const val LIGHT_ORB_BRIGHTNESS = 0.84f
+private const val LIGHT_ORB_CONTRAST = 1.15f
+private const val LIGHT_ORB_SATURATION = 1.45f
+private const val LIGHT_ORB_ALPHA_SCALE = 1.55f
+private const val LIGHT_MID_STOP_FACTOR = 0.58f
+private const val DARK_MID_STOP_FACTOR = 0.42f
+
 private val LightBaseColor = Color(0xFFF0F1F4)
 private val DarkBaseColor = Color(0xFF14171C)
 
@@ -115,6 +123,50 @@ private val LightOrbs = listOf(
         radiusFraction = 0.58f
     )
 )
+
+private fun Color.adjustLightTheme(
+    brightness: Float,
+    contrast: Float,
+    saturation: Float
+): Color {
+    val luma = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    val satR = luma + (red - luma) * saturation
+    val satG = luma + (green - luma) * saturation
+    val satB = luma + (blue - luma) * saturation
+
+    val conR = ((satR - 0.5f) * contrast + 0.5f) * brightness
+    val conG = ((satG - 0.5f) * contrast + 0.5f) * brightness
+    val conB = ((satB - 0.5f) * contrast + 0.5f) * brightness
+
+    return Color(
+        red = conR.coerceIn(0f, 1f),
+        green = conG.coerceIn(0f, 1f),
+        blue = conB.coerceIn(0f, 1f),
+        alpha = alpha
+    )
+}
+
+private val TunedLightBaseColor = LightBaseColor.adjustLightTheme(
+    brightness = LIGHT_BASE_BRIGHTNESS,
+    contrast = 1f,
+    saturation = 1f
+)
+
+private val TunedLightOrbs = LightOrbs.map { orb ->
+    orb.copy(
+        primaryColor = orb.primaryColor.adjustLightTheme(
+            brightness = LIGHT_ORB_BRIGHTNESS,
+            contrast = LIGHT_ORB_CONTRAST,
+            saturation = LIGHT_ORB_SATURATION
+        ),
+        secondaryColor = orb.secondaryColor.adjustLightTheme(
+            brightness = LIGHT_ORB_BRIGHTNESS,
+            contrast = LIGHT_ORB_CONTRAST,
+            saturation = LIGHT_ORB_SATURATION
+        ),
+        maxAlpha = (orb.maxAlpha * LIGHT_ORB_ALPHA_SCALE).coerceIn(0f, 1f)
+    )
+}
 
 private val DarkOrbs = listOf(
     SwirlOrb(
@@ -237,8 +289,9 @@ fun SwirlBackground(
         }
     }
 
-    val baseColor = if (darkTheme) DarkBaseColor else LightBaseColor
-    val orbs = if (darkTheme) DarkOrbs else LightOrbs
+    val baseColor = if (darkTheme) DarkBaseColor else TunedLightBaseColor
+    val orbs = if (darkTheme) DarkOrbs else TunedLightOrbs
+    val midStopFactor = if (darkTheme) DARK_MID_STOP_FACTOR else LIGHT_MID_STOP_FACTOR
 
     Spacer(
         modifier = modifier
@@ -266,7 +319,7 @@ fun SwirlBackground(
                 drawCircle(
                     brush = Brush.radialGradient(
                         0.0f to orbColor.copy(alpha = orb.maxAlpha),
-                        0.55f to orbColor.copy(alpha = orb.maxAlpha * 0.42f),
+                        0.55f to orbColor.copy(alpha = orb.maxAlpha * midStopFactor),
                         1.0f to Color.Transparent,
                         center = center,
                         radius = radius

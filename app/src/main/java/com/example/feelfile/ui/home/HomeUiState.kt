@@ -9,5 +9,8 @@ enum class HomeDestination {
 
 data class HomeUiState(
     val title: String = "What did you feel lately?",
-    val activeDestination: HomeDestination = HomeDestination.HOME
+    val activeDestination: HomeDestination = HomeDestination.HOME,
+    val isInfoDialogVisible: Boolean = false,
+    val isLicenseDialogVisible: Boolean = false,
+    val licenseText: String = ""
 )

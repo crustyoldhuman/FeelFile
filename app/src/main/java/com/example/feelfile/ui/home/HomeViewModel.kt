@@ -12,18 +12,62 @@ class HomeViewModel : ViewModel() {
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     fun onFileFeelsClicked() {
-        _uiState.update { it.copy(activeDestination = HomeDestination.FILE_FEELS) }
+        _uiState.update {
+            it.copy(
+                activeDestination = HomeDestination.FILE_FEELS,
+                isInfoDialogVisible = false,
+                isLicenseDialogVisible = false
+            )
+        }
     }
 
     fun onViewHistoryClicked() {
-        _uiState.update { it.copy(activeDestination = HomeDestination.HISTORY) }
+        _uiState.update {
+            it.copy(
+                activeDestination = HomeDestination.HISTORY,
+                isInfoDialogVisible = false,
+                isLicenseDialogVisible = false
+            )
+        }
     }
 
     fun onSetRemindersClicked() {
-        _uiState.update { it.copy(activeDestination = HomeDestination.REMINDERS) }
+        _uiState.update {
+            it.copy(
+                activeDestination = HomeDestination.REMINDERS,
+                isInfoDialogVisible = false,
+                isLicenseDialogVisible = false
+            )
+        }
     }
 
     fun onNavigateHome() {
         _uiState.update { it.copy(activeDestination = HomeDestination.HOME) }
+    }
+
+    fun onOpenInfoDialog() {
+        _uiState.update { it.copy(isInfoDialogVisible = true) }
+    }
+
+    fun onDismissInfoDialog() {
+        _uiState.update {
+            it.copy(
+                isInfoDialogVisible = false,
+                isLicenseDialogVisible = false
+            )
+        }
+    }
+
+    fun onLicenseLoaded(text: String) {
+        _uiState.update {
+            it.copy(
+                licenseText = text,
+                isLicenseDialogVisible = true
+            )
+        }
+    }
+
+    fun onDismissLicenseDialog() {
+        _uiState.update { it.copy(isLicenseDialogVisible = false) }
     }
 }

@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +33,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +51,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,12 +67,16 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.feelfile.export.ExportRangeUnit
 import com.example.feelfile.model.EmotionCatalog
 import com.example.feelfile.model.EmotionCategory
+import com.example.feelfile.ui.theme.FeelFileCardDefaults
 import com.example.feelfile.ui.theme.FeelFileTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import java.util.Locale
 
 @Composable
@@ -96,6 +105,35 @@ fun HistoryScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tabs = HistoryTab.entries
+    val selectedTabIndex = tabs.indexOf(uiState.selectedTab).coerceAtLeast(0)
+    val pagerState = rememberPagerState(
+        initialPage = selectedTabIndex,
+        pageCount = { tabs.size }
+    )
+    val currentSelectedTab by rememberUpdatedState(uiState.selectedTab)
+    val currentOnTabSelect by rememberUpdatedState(onTabSelect)
+
+    LaunchedEffect(selectedTabIndex) {
+        if (pagerState.currentPage != selectedTabIndex || pagerState.currentPageOffsetFraction != 0f) {
+            pagerState.animateScrollToPage(selectedTabIndex)
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            if (pagerState.isScrollInProgress) null else pagerState.settledPage
+        }
+            .distinctUntilChanged()
+            .filterNotNull()
+            .collect { page ->
+                val targetTab = tabs[page]
+                if (targetTab != currentSelectedTab) {
+                    currentOnTabSelect(targetTab)
+                }
+            }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -171,93 +209,97 @@ fun HistoryScreen(
             HorizontalDivider()
         }
 
-        Box(
+        HorizontalPager(
+            state = pagerState,
+            key = { page -> tabs[page].name },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-        ) {
-            when (uiState.selectedTab) {
+        ) { page ->
+            when (tabs[page]) {
                 HistoryTab.ENTRIES -> {
-                    if (uiState.entries.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "No feels filed yet.",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                top = 16.dp,
-                                end = 16.dp,
-                                bottom = if (uiState.isEditMode) 88.dp else 16.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(
-                                items = uiState.entries,
-                                key = { it.id }
-                            ) { entry ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    HistoryEntryCard(
-                                        entry = entry,
-                                        onToggleExpand = { onToggleExpand(entry.id) },
-                                        modifier = Modifier.weight(1f)
-                                    )
-
-                                    AnimatedVisibility(
-                                        visible = uiState.isEditMode,
-                                        enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                                        exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (uiState.entries.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "No feels filed yet.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    top = 16.dp,
+                                    end = 16.dp,
+                                    bottom = if (uiState.isEditMode) 88.dp else 16.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(
+                                    items = uiState.entries,
+                                    key = { it.id }
+                                ) { entry ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            FilledIconButton(
-                                                onClick = { onRequestDeleteEntry(entry.id) },
-                                                colors = IconButtonDefaults.filledIconButtonColors(
-                                                    containerColor = Color(0xFFD32F2F),
-                                                    contentColor = Color.White
-                                                ),
-                                                modifier = Modifier
-                                                    .size(36.dp)
-                                                    .semantics {
-                                                        contentDescription = "Delete entry ${entry.formattedDateTime}"
-                                                    }
-                                            ) {
-                                                Text(
-                                                    text = "✕",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.Bold
-                                                )
+                                        HistoryEntryCard(
+                                            entry = entry,
+                                            onToggleExpand = { onToggleExpand(entry.id) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+
+                                        AnimatedVisibility(
+                                            visible = uiState.isEditMode,
+                                            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+                                            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                FilledIconButton(
+                                                    onClick = { onRequestDeleteEntry(entry.id) },
+                                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                                        containerColor = Color(0xFFD32F2F),
+                                                        contentColor = Color.White
+                                                    ),
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .semantics {
+                                                            contentDescription = "Delete entry ${entry.formattedDateTime}"
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        text = "✕",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = uiState.isEditMode,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 20.dp)
-                    ) {
-                        ExtendedFloatingActionButton(
-                            onClick = onFinishEditing
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = uiState.isEditMode,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 20.dp)
                         ) {
-                            Text(text = "Finished Editing")
+                            ExtendedFloatingActionButton(
+                                onClick = onFinishEditing
+                            ) {
+                                Text(text = "Finished Editing")
+                            }
                         }
                     }
                 }
@@ -474,10 +516,7 @@ private fun HistoryTrendsContent(
     onAmountStep: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val cardColors = CardDefaults.outlinedCardColors(
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-        contentColor = MaterialTheme.colorScheme.onSurface
-    )
+    val cardColors = FeelFileCardDefaults.outlinedCardColors()
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -1106,7 +1145,13 @@ private fun ExportHistoryDialog(
                             selected = unit == option,
                             onClick = { onUnitSelect(option) },
                             enabled = !isExporting,
-                            label = { Text(text = option.pluralLabel) },
+                            label = {
+                                Text(
+                                    text = option.pluralLabel,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1206,7 +1251,10 @@ private fun HistoryEntryCard(
         "${entry.emotions.size} feels"
     }
 
-    OutlinedCard(modifier = modifier.fillMaxWidth()) {
+    OutlinedCard(
+        colors = FeelFileCardDefaults.outlinedCardColors(),
+        modifier = modifier.fillMaxWidth()
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier

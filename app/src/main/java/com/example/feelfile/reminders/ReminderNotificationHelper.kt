@@ -18,6 +18,7 @@ object ReminderNotificationHelper {
     private const val CHANNEL_ID = "feel_reminders_channel"
     private const val CHANNEL_NAME = "Feel Reminders"
     private const val REMINDER_MESSAGE = "What did you feel lately?"
+    const val EXTRA_OPEN_FILE_FEELS = "com.example.feelfile.extra.OPEN_FILE_FEELS"
 
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -50,7 +51,10 @@ object ReminderNotificationHelper {
         ensureNotificationChannel(context)
 
         val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_FILE_FEELS, true)
         }
         val contentIntent = PendingIntent.getActivity(
             context,

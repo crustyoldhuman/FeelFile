@@ -117,6 +117,7 @@ object EmotionCatalog {
         Emotion("regretful", "Regretful", R.drawable.emo_regretful, EmotionCategory.NEGATIVE),
         Emotion("embarrassed", "Embarrassed", R.drawable.emo_embarrassed, EmotionCategory.NEGATIVE),
         Emotion("awkward", "Awkward", R.drawable.emo_awkward, EmotionCategory.NEGATIVE),
+        Emotion("foolish", "Foolish", R.drawable.emo_foolish, EmotionCategory.NEGATIVE),
 
         Emotion("jealous", "Jealous", R.drawable.emo_jealous, EmotionCategory.NEGATIVE),
         Emotion("possessive", "Possessive", R.drawable.emo_possessive, EmotionCategory.NEGATIVE),

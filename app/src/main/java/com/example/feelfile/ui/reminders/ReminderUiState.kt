@@ -11,7 +11,7 @@ data class ReminderListItem(
 
 data class RemindersUiState(
     val reminders: List<ReminderListItem> = emptyList(),
-    val selectedDays: Set<DayOfWeek> = emptySet(),
+    val selectedDays: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
     val hour12: Int = 9,
     val minute: Int = 0,
     val isPm: Boolean = false,

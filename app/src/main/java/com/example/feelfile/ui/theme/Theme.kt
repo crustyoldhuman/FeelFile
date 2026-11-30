@@ -2,6 +2,8 @@ package com.example.feelfile.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.CardColors
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -53,5 +55,15 @@ fun FeelFileTheme(
         colorScheme = colorScheme,
         typography = Typography,
         content = content
+    )
+}
+
+object FeelFileCardDefaults {
+    const val ContainerAlpha = 0.6f
+
+    @Composable
+    fun outlinedCardColors(): CardColors = CardDefaults.outlinedCardColors(
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = ContainerAlpha),
+        contentColor = MaterialTheme.colorScheme.onSurface
     )
 }

@@ -23,7 +23,7 @@ class RemindersViewModel(
 ) : ViewModel() {
 
     private data class EditorState(
-        val selectedDays: Set<DayOfWeek> = emptySet(),
+        val selectedDays: Set<DayOfWeek> = DayOfWeek.entries.toSet(),
         val hour12: Int = 9,
         val minute: Int = 0,
         val isPm: Boolean = false,
@@ -32,7 +32,11 @@ class RemindersViewModel(
         val errorMessage: String? = null
     )
 
-    private val editorState = MutableStateFlow(EditorState())
+    private val initialSelectedDays: Set<DayOfWeek> = repository.getSelectedReminderDays()
+
+    private val editorState = MutableStateFlow(
+        EditorState(selectedDays = initialSelectedDays)
+    )
 
     val uiState: StateFlow<RemindersUiState> = combine(
         repository.reminders,
@@ -58,7 +62,7 @@ class RemindersViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = RemindersUiState()
+        initialValue = RemindersUiState(selectedDays = initialSelectedDays)
     )
 
     init {
@@ -68,17 +72,20 @@ class RemindersViewModel(
     }
 
     fun onDayToggled(day: DayOfWeek) {
+        var updatedDays: Set<DayOfWeek> = emptySet()
         editorState.update { current ->
             val updated = if (day in current.selectedDays) {
                 current.selectedDays - day
             } else {
                 current.selectedDays + day
             }
+            updatedDays = updated
             current.copy(
                 selectedDays = updated,
                 errorMessage = null
             )
         }
+        repository.setSelectedReminderDays(updatedDays)
     }
 
     fun onHourChanged(delta: Int) {
@@ -135,10 +142,7 @@ class RemindersViewModel(
         val days = current.selectedDays
 
         editorState.update {
-            it.copy(
-                selectedDays = emptySet(),
-                errorMessage = null
-            )
+            it.copy(errorMessage = null)
         }
 
         viewModelScope.launch {
