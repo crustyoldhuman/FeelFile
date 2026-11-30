@@ -74,7 +74,7 @@ private const val LIGHT_BUTTON_SATURATION = 0.32f
 private const val LIGHT_BUTTON_LIGHTNESS = 0.34f
 private const val LIGHT_BUTTON_ALPHA = 1.0f
 
-private const val DARK_BUTTON_SATURATION = 0.38f
+private const val DARK_BUTTON_SATURATION = 0.28f
 private const val DARK_BUTTON_LIGHTNESS = 0.38f
 private const val DARK_BUTTON_ALPHA = 1.0f
 
