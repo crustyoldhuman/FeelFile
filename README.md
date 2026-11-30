@@ -1,5 +1,5 @@
 # <p align=center>FeelFile (beta)
-<p align=center><img width="200" alt="Icon" src="https://github.com/user-attachments/assets/22b1bcf1-9377-43ab-9ae7-aaaedce88b23" /></p>
+<p align=center><img width="200" alt="Icon" src="https://github.com/user-attachments/assets/49a591ec-a6ab-4f51-9710-d1fcb82ed39f" /></p>
 
 <p align=center>if you need to log your emotions cuz you suck at paying attention to them then this will help you do that</p>
 
