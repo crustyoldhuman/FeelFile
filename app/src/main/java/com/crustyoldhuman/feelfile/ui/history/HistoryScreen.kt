@@ -2399,6 +2399,17 @@ private fun EmotionIconImage(
 }
 
 @Composable
+private fun historyMonthContainerColor(alpha: Float): Color {
+    val baseSurface = MaterialTheme.colorScheme.surface
+    val adjusted = if (isSystemInDarkTheme()) {
+        lerp(baseSurface, Color.White, 0.18f)
+    } else {
+        lerp(baseSurface, Color.Black, 0.06f)
+    }
+    return adjusted.copy(alpha = alpha)
+}
+
+@Composable
 private fun HistoryMonthHeaderCard(
     headerLabel: String,
     entryCount: Int,
@@ -2415,8 +2426,8 @@ private fun HistoryMonthHeaderCard(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = historyMonthContainerColor(alpha = 0.85f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
@@ -2443,7 +2454,7 @@ private fun HistoryMonthHeaderCard(
                 Text(
                     text = countLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -2464,8 +2475,8 @@ private fun HistoryMonthCollapseButton(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        color = historyMonthContainerColor(alpha = FeelFileCardDefaults.CONTAINER_ALPHA),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))

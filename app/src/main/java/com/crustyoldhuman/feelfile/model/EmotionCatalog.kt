@@ -64,7 +64,8 @@ object EmotionCatalog {
             ),
             listOf(
                 Emotion("curious", "Curious", R.drawable.emo_curious, EmotionCategory.NEUTRAL),
-                Emotion("focused", "Focused", R.drawable.emo_focused, EmotionCategory.NEUTRAL)
+                Emotion("focused", "Focused", R.drawable.emo_focused, EmotionCategory.NEUTRAL),
+                Emotion("scattered", "Scattered", R.drawable.emo_scattered, EmotionCategory.NEUTRAL)
             ),
             listOf(
                 Emotion("anticipating", "Anticipating", R.drawable.emo_anticipating, EmotionCategory.NEUTRAL)

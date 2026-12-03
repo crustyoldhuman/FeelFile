@@ -581,16 +581,18 @@ private fun EmotionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cardColors = FeelFileCardDefaults.outlinedCardColors()
+
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = FeelFileCardDefaults.CONTAINER_ALPHA)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = FeelFileCardDefaults.CONTAINER_ALPHA)
+        cardColors.containerColor
     }
 
     val contentColor = if (isSelected) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        cardColors.contentColor
     }
 
     val borderModifier = if (isSelected) {
