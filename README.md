@@ -41,7 +41,7 @@
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/c0e5ae34-af2b-4862-a0e3-56ff5092dcc6" /></p>
 
-### Weekly Check-In Reminders ("Set Reminders")
+### Check-In Reminders ("Set Reminders")
 - **Flexible Recurring Schedules:** Create multiple weekly reminders with multi-day Sun–Sat selectors, 12-hour hour/minute steppers, `:00` / `:15` / `:30` / `:45` quick presets, and AM/PM toggles.
 - **Remembered Day Defaults:** Defaults to all 7 days selected and remembers your last day selection across sessions.
 - **Individual Reminder Controls:** Toggle reminders on/off or delete them
