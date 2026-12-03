@@ -1,6 +1,6 @@
 <h1 align="center">
   <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/8b8f42a0-95bd-45e4-88ab-c1ca37783064" />
-  FeelFile v1.0
+  FeelFile v1.1
 </h1>
 
 <p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.</p>
