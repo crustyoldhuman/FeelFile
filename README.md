@@ -57,3 +57,10 @@
 - **Ambient Swirl Background:** Performance-throttled (~25 FPS) animated 4-orb Lissajous background with light/dark muted palettes that automatically pauses during active scrolling/transitions and freezes when system animations are disabled.
 - **Built-In Info & License Viewer:** Accessible **FeelFile Info** dialog on the home screen featuring app details, links, and an in-app viewer for the bundled Microsoft Fluent 3D Emoji MIT license.
 - **Tech Stack:** Kotlin, Jetpack Compose, Material 3, strict MVVM architecture, Min SDK 29 (Android 10) / Target SDK 37.
+
+## License
+
+FeelFile is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-or-later`).
+
+### Third-Party Assets
+- **Microsoft Fluent 3D Emoji** (`app/src/main/res/drawable-nodpi/emo_*.png`): Licensed under the MIT License. See [`FLUENT_EMOJI_LICENSE.txt`](app/src/main/assets/FLUENT_EMOJI_LICENSE.txt).
