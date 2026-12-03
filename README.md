@@ -64,3 +64,39 @@ FeelFile is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-
 
 ### Third-Party Assets
 - **Microsoft Fluent 3D Emoji** (`app/src/main/res/drawable-nodpi/emo_*.png`): Licensed under the MIT License. See [`FLUENT_EMOJI_LICENSE.txt`](app/src/main/assets/FLUENT_EMOJI_LICENSE.txt).
+
+## Other Apps by crustyoldhuman
+
+<h3><p align=center>ReadyRadar</h3></p>
+Android app. ReadyRadar is a highly optimized and smooth national and local radar app that gets your the information you want right away. It's always ready to give you the radar.
+
+  * GitHub: https://github.com/crustyoldhuman/ReadyRadar
+    
+<p align=center><img width="150" src="https://github.com/user-attachments/assets/b84d945c-52f9-48f1-bf42-5ec04d677f0c" /></p>
+
+<h3><p align=center>SkyPeek</h3></p>
+Windows 10/11. A fully featured, compact, efficient, and privacy-respecting weather app that lives right in your Windows system tray.
+
+  * GitHub: https://github.com/crustyoldhuman/SkyPeek
+  * Microsoft Store: https://apps.microsoft.com/detail/9pk6cb35bsgd
+
+<p align=center><img height="175" src="https://github.com/user-attachments/assets/9988126a-3bcc-48c0-ad01-afd7648da16e" /></p>
+
+<h3><p align=center>ProperDim</h3></p>
+Windows 10/11. A tiny-but-mighty Windows screen brightness management and automation utility for non-DDC screens (HD TVs, janky monitors, etc.) with a scheduler, hotkeys, and custom minimum brightness.
+
+  * GitHub: https://github.com/crustyoldhuman/ProperDim
+  * Microsoft Store: https://apps.microsoft.com/detail/9p4lhj799hxm
+
+<p align=center><img height="175" src="https://github.com/user-attachments/assets/347adefa-d289-4479-887b-3b9f50ac7bb7" /></p>
+
+<h3><p align=center>Rapt Video Player</h3></p>
+Windows 10/11. A lightweight video player for Windows and the web.
+
+  * GitHub: https://github.com/crustyoldhuman/Rapt
+  * Microsoft Store: https://apps.microsoft.com/detail/9P074TF9RTJ2
+  * Try in Browser: https://crustyoldhuman.github.io/Rapt/RaptVideoPlayer.html
+
+<p align=center><img height="175" src="https://github.com/user-attachments/assets/18b09cc3-1475-4b77-814c-465702004802" /></p>
+
+Created with love by crustyoldhuman.
