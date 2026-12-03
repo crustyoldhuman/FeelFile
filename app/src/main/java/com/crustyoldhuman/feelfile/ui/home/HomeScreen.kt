@@ -59,6 +59,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.R
 import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
@@ -399,7 +400,7 @@ private fun FeelFileInfoDialog(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "FeelFile v1.0.0",
+                        text = "FeelFile v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.titleLarge,
                         textAlign = TextAlign.Center
                     )
