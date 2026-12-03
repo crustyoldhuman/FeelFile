@@ -1,3 +1,5 @@
+// Copyright (C) 2026 <Kevin Stanislawski>
+// SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile
 
 import android.Manifest
@@ -133,6 +135,7 @@ class MainActivity : ComponentActivity() {
                     uiState = homeUiState,
                     onInfoClick = homeViewModel::onOpenInfoDialog,
                     onDismissInfoDialog = homeViewModel::onDismissInfoDialog,
+                    onOpenAppLicenseClick = ::openAppLicense,
                     onOpenEmojiLicenseClick = ::openEmojiLicense,
                     onDismissLicenseDialog = homeViewModel::onDismissLicenseDialog,
                     onFileFeelsClick = homeViewModel::onFileFeelsClicked,
@@ -287,18 +290,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openAppLicense() {
+        openLicenseAsset(
+            title = "GNU General Public License v3.0",
+            assetFileName = "GPL_3_0_LICENSE.txt"
+        )
+    }
+
     private fun openEmojiLicense() {
+        openLicenseAsset(
+            title = "Microsoft Fluent 3D Emoji License",
+            assetFileName = "FLUENT_EMOJI_LICENSE.txt"
+        )
+    }
+
+    private fun openLicenseAsset(title: String, assetFileName: String) {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    assets.open("FLUENT_EMOJI_LICENSE.txt")
+                    assets.open(assetFileName)
                         .bufferedReader(Charsets.UTF_8)
                         .use { it.readText() }
                 }.getOrElse {
                     "Unable to load license file."
                 }
             }
-            homeViewModel.onLicenseLoaded(text)
+            homeViewModel.onLicenseLoaded(title = title, text = text)
         }
     }
 

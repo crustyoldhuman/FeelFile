@@ -1,3 +1,5 @@
+// Copyright (C) 2026 <Kevin Stanislawski>
+// SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.home
 
 import android.provider.Settings
@@ -86,6 +88,7 @@ fun HomeScreen(
     uiState: HomeUiState,
     onInfoClick: () -> Unit,
     onDismissInfoDialog: () -> Unit,
+    onOpenAppLicenseClick: () -> Unit,
     onOpenEmojiLicenseClick: () -> Unit,
     onDismissLicenseDialog: () -> Unit,
     onFileFeelsClick: () -> Unit,
@@ -165,13 +168,15 @@ fun HomeScreen(
 
             if (uiState.isInfoDialogVisible) {
                 FeelFileInfoDialog(
+                    onOpenAppLicenseClick = onOpenAppLicenseClick,
                     onOpenEmojiLicenseClick = onOpenEmojiLicenseClick,
                     onDismiss = onDismissInfoDialog
                 )
             }
 
             if (uiState.isLicenseDialogVisible) {
-                EmojiLicenseDialog(
+                LicenseDialog(
+                    title = uiState.licenseDialogTitle,
                     licenseText = uiState.licenseText,
                     onDismiss = onDismissLicenseDialog
                 )
@@ -374,6 +379,7 @@ private fun hslColor(
 
 @Composable
 private fun FeelFileInfoDialog(
+    onOpenAppLicenseClick: () -> Unit,
     onOpenEmojiLicenseClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -416,10 +422,30 @@ private fun FeelFileInfoDialog(
                     )
                 }
 
-                InfoLinkText(
-                    label = "Microsoft Fluent 3D Emoji license",
-                    onClick = onOpenEmojiLicenseClick
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Copyright (C) 2026 Kevin Stanislawski",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Licensed under GNU GPL v3.0. This program comes with ABSOLUTELY NO WARRANTY.",
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    InfoLinkText(
+                        label = "GNU GPL v3.0 license",
+                        onClick = onOpenAppLicenseClick
+                    )
+                    InfoLinkText(
+                        label = "Microsoft Fluent 3D Emoji license",
+                        onClick = onOpenEmojiLicenseClick
+                    )
+                }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -493,7 +519,8 @@ private fun InfoLinkText(
 }
 
 @Composable
-private fun EmojiLicenseDialog(
+private fun LicenseDialog(
+    title: String,
     licenseText: String,
     onDismiss: () -> Unit
 ) {
@@ -503,7 +530,7 @@ private fun EmojiLicenseDialog(
         modifier = Modifier.fillMaxWidth(0.92f),
         title = {
             Text(
-                text = "Microsoft Fluent 3D Emoji License",
+                text = title,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -538,6 +565,7 @@ private fun HomeScreenPreview() {
             uiState = HomeUiState(),
             onInfoClick = {},
             onDismissInfoDialog = {},
+            onOpenAppLicenseClick = {},
             onOpenEmojiLicenseClick = {},
             onDismissLicenseDialog = {},
             onFileFeelsClick = {},

@@ -1,3 +1,5 @@
+// Copyright (C) 2026 <Kevin Stanislawski>
+// SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.home
 
 import androidx.lifecycle.ViewModel
@@ -68,9 +70,10 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    fun onLicenseLoaded(text: String) {
+    fun onLicenseLoaded(title: String, text: String) {
         _uiState.update {
             it.copy(
+                licenseDialogTitle = title,
                 licenseText = text,
                 isLicenseDialogVisible = true
             )

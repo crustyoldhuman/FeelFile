@@ -1,3 +1,5 @@
+// Copyright (C) 2026 <Kevin Stanislawski>
+// SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.home
 
 enum class HomeDestination {
@@ -12,5 +14,6 @@ data class HomeUiState(
     val activeDestination: HomeDestination = HomeDestination.HOME,
     val isInfoDialogVisible: Boolean = false,
     val isLicenseDialogVisible: Boolean = false,
+    val licenseDialogTitle: String = "",
     val licenseText: String = ""
 )
