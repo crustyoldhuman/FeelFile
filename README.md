@@ -19,7 +19,7 @@
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/d2cfa487-26d5-420e-8de8-a3118979ff48" /></p>
 
-### History & Entry Management ("View History")
+### History & Entry Management ("View your Files")
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
 - **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
