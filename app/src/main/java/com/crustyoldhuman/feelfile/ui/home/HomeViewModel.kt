@@ -45,6 +45,16 @@ class HomeViewModel : ViewModel() {
         _uiState.update { it.copy(activeDestination = HomeDestination.HOME) }
     }
 
+    fun onResetToHome() {
+        _uiState.update {
+            it.copy(
+                activeDestination = HomeDestination.HOME,
+                isInfoDialogVisible = false,
+                isLicenseDialogVisible = false
+            )
+        }
+    }
+
     fun onOpenInfoDialog() {
         _uiState.update { it.copy(isInfoDialogVisible = true) }
     }

@@ -1,9 +1,6 @@
 package com.crustyoldhuman.feelfile.ui.filefeels
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -42,10 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +48,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
@@ -63,25 +56,35 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.crustyoldhuman.feelfile.model.Emotion
+import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.EmotionSortMode
+import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
+import com.crustyoldhuman.feelfile.ui.theme.FeelFileCardDefaults
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-private const val ENTRANCE_DURATION_MS = 680
 private const val MAX_STAGGER_INDEX = 24
-private const val STAGGER_SPAN_FRACTION = 0.52f
-private const val ITEM_DURATION_FRACTION = 0.48f
-private val RISE_DISTANCE = 120.dp
-private val MIN_TILE_WIDTH = 84.dp
-private val TILE_HEIGHT = 86.dp
+private const val FILE_FEELS_STAGGER_STEP_MS = 14.75f
+private const val FILE_FEELS_ITEM_DURATION_MS = 326f
+private const val DEFAULT_COLUMNS = 4
+private val MIN_TILE_HEIGHT = 86.dp
+private val BASE_EMOJI_SIZE = 36.dp
+private val BASE_LABEL_TOP_SPACING = 8.dp
+private val CHIP_HORIZONTAL_PADDING = 4.dp
+private val CHIP_VERTICAL_PADDING = 10.dp
+private val LABEL_WIDTH_BUFFER = 2.dp
 private val HORIZONTAL_GRID_SPACING = 8.dp
 private val VERTICAL_GRID_SPACING = 6.dp
 private val GRID_SIDE_INSET = 6.dp
@@ -91,6 +94,7 @@ private const val GROUP_SEPARATOR_ALPHA = 0.4f
 private val GROUP_SEPARATOR_SHAPE = RoundedCornerShape(999.dp)
 private val TILE_SHAPE = RoundedCornerShape(10.dp)
 private val HEADER_SHAPE = RoundedCornerShape(8.dp)
+private val UNSELECTED_BORDER_WIDTH = 1.dp
 private val SELECTED_BORDER_WIDTH = 1.5.dp
 
 @Composable
@@ -106,29 +110,75 @@ fun FileFeelsScreen(
 ) {
     val scrollState = rememberScrollState()
     val swirlPauseController = LocalSwirlPauseController.current
+    val scrollPauseToken = remember { Any() }
     val viewportMetrics = remember { EntranceViewportMetrics() }
-    val entranceProgress = if (LocalInspectionMode.current) {
-        remember(uiState.sortMode) { Animatable(1f) }
-    } else {
-        remember(uiState.sortMode) { Animatable(0f) }
+    val entranceState = rememberStaggeredRiseEntrance(
+        key = uiState.sortMode,
+        maxStaggerIndex = MAX_STAGGER_INDEX,
+        staggerStepMs = FILE_FEELS_STAGGER_STEP_MS,
+        itemDurationMs = FILE_FEELS_ITEM_DURATION_MS
+    )
+    val labelTextStyle = MaterialTheme.typography.labelSmall
+    val textMeasurer = rememberTextMeasurer()
+    val tileMetrics = with(LocalDensity.current) {
+        remember(textMeasurer, labelTextStyle, this) {
+            val scale = fontScale.coerceAtLeast(1f)
+            val emojiSize = BASE_EMOJI_SIZE * scale
+            val labelTopSpacing = BASE_LABEL_TOP_SPACING * scale
+            var maxLabelWidthPx = 0
+            var maxLabelHeightPx = 0
+
+            EmotionCatalog.allEmotions.forEach { emotion ->
+                val result = textMeasurer.measure(
+                    text = emotion.label,
+                    style = labelTextStyle,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (result.size.width > maxLabelWidthPx) {
+                    maxLabelWidthPx = result.size.width
+                }
+                if (result.size.height > maxLabelHeightPx) {
+                    maxLabelHeightPx = result.size.height
+                }
+            }
+
+            val horizontalPaddingPx = CHIP_HORIZONTAL_PADDING.roundToPx() * 2
+            val labelWidthBufferPx = LABEL_WIDTH_BUFFER.roundToPx()
+            val emojiSizePx = emojiSize.roundToPx()
+            val minTileWidthPx = maxOf(
+                maxLabelWidthPx + labelWidthBufferPx,
+                emojiSizePx
+            ) + horizontalPaddingPx
+
+            val verticalPaddingPx = CHIP_VERTICAL_PADDING.roundToPx() * 2
+            val labelTopSpacingPx = labelTopSpacing.roundToPx()
+            val tileHeightPx = maxOf(
+                MIN_TILE_HEIGHT.roundToPx(),
+                emojiSizePx + labelTopSpacingPx + maxLabelHeightPx + verticalPaddingPx
+            )
+
+            EmotionTileMetrics(
+                minTileWidthPx = minTileWidthPx,
+                tileHeightPx = tileHeightPx,
+                emojiSize = emojiSize,
+                labelTopSpacing = labelTopSpacing
+            )
+        }
     }
-    var entranceFinished by if (LocalInspectionMode.current) {
-        remember(uiState.sortMode) { mutableStateOf(true) }
-    } else {
-        remember(uiState.sortMode) { mutableStateOf(false) }
-    }
+
     val firstAnimatedIndex = if (LocalInspectionMode.current) {
         0
     } else {
         with(LocalDensity.current) {
-            remember(uiState.sortMode, this) {
+            remember(uiState.sortMode, tileMetrics.tileHeightPx, this) {
                 if (scrollState.value == 0) {
                     0
                 } else {
                     viewportMetrics.findFirstVisibleIndex(
                         scrollY = scrollState.value.toFloat(),
                         topPaddingPx = 16.dp.toPx(),
-                        rowStridePx = (TILE_HEIGHT + VERTICAL_GRID_SPACING).toPx(),
+                        rowStridePx = tileMetrics.tileHeightPx + VERTICAL_GRID_SPACING.toPx(),
                         emotionSections = uiState.emotionSections,
                         collapsedCategories = uiState.collapsedCategories
                     )
@@ -137,32 +187,19 @@ fun FileFeelsScreen(
         }
     }
 
-    LaunchedEffect(swirlPauseController, scrollState, uiState.sortMode) {
+    LaunchedEffect(swirlPauseController, scrollState) {
         if (swirlPauseController != null) {
-            snapshotFlow { !entranceFinished || scrollState.isScrollInProgress }
+            snapshotFlow { scrollState.isScrollInProgress }
                 .distinctUntilChanged()
                 .collect { paused ->
-                    swirlPauseController.setPaused(paused)
+                    swirlPauseController.setPaused(scrollPauseToken, paused)
                 }
         }
     }
 
     DisposableEffect(swirlPauseController) {
         onDispose {
-            swirlPauseController?.setPaused(false)
-        }
-    }
-
-    if (!LocalInspectionMode.current) {
-        LaunchedEffect(uiState.sortMode) {
-            entranceProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = ENTRANCE_DURATION_MS,
-                    easing = LinearEasing
-                )
-            )
-            entranceFinished = true
+            swirlPauseController?.setPaused(scrollPauseToken, false)
         }
     }
 
@@ -244,16 +281,10 @@ fun FileFeelsScreen(
                 val categoryStartIndex = runningIndex
                 runningIndex += if (isCollapsed) 1 else emotions.size + 1
 
-                val headerStaggerIndex = categoryStartIndex - firstAnimatedIndex
-                val headerEntranceModifier =
-                    if (!entranceFinished && headerStaggerIndex in 0..MAX_STAGGER_INDEX) {
-                        Modifier.staggeredRiseEntrance(
-                            progressProvider = { entranceProgress.value },
-                            index = headerStaggerIndex
-                        )
-                    } else {
-                        Modifier
-                    }
+                val headerEntranceModifier = Modifier.staggeredRiseEntrance(
+                    state = entranceState,
+                    staggerIndex = categoryStartIndex - firstAnimatedIndex
+                )
 
                 Row(
                     modifier = Modifier
@@ -304,6 +335,8 @@ fun FileFeelsScreen(
                     }
                 ) {
                     EmotionCategoryGrid(
+                        minCellWidthPx = tileMetrics.minTileWidthPx,
+                        cellHeightPx = tileMetrics.tileHeightPx,
                         groupEndIndices = groupEndIndices,
                         onColumnsResolved = { viewportMetrics.columns = it },
                         modifier = Modifier.fillMaxWidth(),
@@ -311,14 +344,8 @@ fun FileFeelsScreen(
                             val staggerIndex =
                                 categoryStartIndex + 1 + afterTileIndex - firstAnimatedIndex
                             Box(
-                                modifier = (if (!entranceFinished && staggerIndex in 0..MAX_STAGGER_INDEX) {
-                                    Modifier.staggeredRiseEntrance(
-                                        progressProvider = { entranceProgress.value },
-                                        index = staggerIndex
-                                    )
-                                } else {
-                                    Modifier
-                                })
+                                modifier = Modifier
+                                    .staggeredRiseEntrance(entranceState, staggerIndex)
                                     .clip(GROUP_SEPARATOR_SHAPE)
                                     .background(LocalContentColor.current.copy(alpha = GROUP_SEPARATOR_ALPHA))
                             )
@@ -333,15 +360,11 @@ fun FileFeelsScreen(
                             EmotionChip(
                                 emotion = emotion,
                                 isSelected = emotion.id in uiState.selectedEmotionIds,
+                                labelTextStyle = labelTextStyle,
+                                emojiSize = tileMetrics.emojiSize,
+                                labelTopSpacing = tileMetrics.labelTopSpacing,
                                 onClick = onChipClick,
-                                modifier = if (!entranceFinished && staggerIndex in 0..MAX_STAGGER_INDEX) {
-                                    Modifier.staggeredRiseEntrance(
-                                        progressProvider = { entranceProgress.value },
-                                        index = staggerIndex
-                                    )
-                                } else {
-                                    Modifier
-                                }
+                                modifier = Modifier.staggeredRiseEntrance(entranceState, staggerIndex)
                             )
                         }
                     }
@@ -438,30 +461,17 @@ private class EntranceViewportMetrics {
     }
 }
 
-private fun Modifier.staggeredRiseEntrance(
-    progressProvider: () -> Float,
-    index: Int
-): Modifier = graphicsLayer {
-    val progress = progressProvider()
-    if (progress >= 1f) return@graphicsLayer
-
-    val clampedIndex = index.coerceAtMost(MAX_STAGGER_INDEX)
-    val start = (clampedIndex.toFloat() / MAX_STAGGER_INDEX) * STAGGER_SPAN_FRACTION
-    val rawT = ((progress - start) / ITEM_DURATION_FRACTION).coerceIn(0f, 1f)
-
-    val overshoot = 1.15f
-    val shifted = rawT - 1f
-    val eased = 1f + (overshoot + 1f) * shifted * shifted * shifted + overshoot * shifted * shifted
-
-    translationY = RISE_DISTANCE.toPx() * (1f - eased)
-    alpha = (rawT * 1.8f).coerceIn(0f, 1f)
-    val scale = 0.9f + 0.1f * eased
-    scaleX = scale
-    scaleY = scale
-}
+private data class EmotionTileMetrics(
+    val minTileWidthPx: Int,
+    val tileHeightPx: Int,
+    val emojiSize: Dp,
+    val labelTopSpacing: Dp
+)
 
 @Composable
 private fun EmotionCategoryGrid(
+    minCellWidthPx: Int,
+    cellHeightPx: Int,
     groupEndIndices: Set<Int>,
     modifier: Modifier = Modifier,
     onColumnsResolved: (Int) -> Unit = {},
@@ -494,13 +504,15 @@ private fun EmotionCategoryGrid(
 
         val hSpacingPx = HORIZONTAL_GRID_SPACING.roundToPx()
         val vSpacingPx = VERTICAL_GRID_SPACING.roundToPx()
-        val minCellWidthPx = MIN_TILE_WIDTH.roundToPx()
-        val cellHeightPx = TILE_HEIGHT.roundToPx()
+        val safeMinCellWidthPx = minCellWidthPx.coerceAtLeast(1)
+        val safeCellHeightPx = cellHeightPx.coerceAtLeast(1)
         val separatorWidthPx = GROUP_SEPARATOR_WIDTH.roundToPx()
         val separatorHeightPx =
-            (cellHeightPx - GROUP_SEPARATOR_VERTICAL_INSET.roundToPx() * 2).coerceAtLeast(1)
+            (safeCellHeightPx - GROUP_SEPARATOR_VERTICAL_INSET.roundToPx() * 2).coerceAtLeast(1)
 
-        val columns = ((contentWidth + hSpacingPx) / (minCellWidthPx + hSpacingPx)).coerceAtLeast(1)
+        val maxFittingColumns =
+            ((contentWidth + hSpacingPx) / (safeMinCellWidthPx + hSpacingPx)).coerceAtLeast(1)
+        val columns = maxFittingColumns.coerceAtMost(DEFAULT_COLUMNS)
         onColumnsResolved(columns)
         val totalHSpacing = hSpacingPx * (columns - 1)
         val availableForCells = (contentWidth - totalHSpacing).coerceAtLeast(0)
@@ -519,7 +531,9 @@ private fun EmotionCategoryGrid(
 
         val tilePlaceables = tileMeasurables.mapIndexed { index, measurable ->
             val col = index % columns
-            measurable.measure(Constraints.fixed(width = columnWidths[col], height = cellHeightPx))
+            measurable.measure(
+                Constraints.fixed(width = columnWidths[col], height = safeCellHeightPx)
+            )
         }
 
         val separatorPlaceables = separatorMeasurables.map { measurable ->
@@ -529,7 +543,7 @@ private fun EmotionCategoryGrid(
         }
 
         val rows = (tileMeasurables.size + columns - 1) / columns
-        val totalHeight = rows * cellHeightPx + (rows - 1).coerceAtLeast(0) * vSpacingPx
+        val totalHeight = rows * safeCellHeightPx + (rows - 1).coerceAtLeast(0) * vSpacingPx
 
         layout(width = maxWidth, height = totalHeight) {
             tilePlaceables.forEachIndexed { index, placeable ->
@@ -537,7 +551,7 @@ private fun EmotionCategoryGrid(
                 val col = index % columns
                 placeable.placeRelative(
                     x = columnX[col],
-                    y = row * (cellHeightPx + vSpacingPx)
+                    y = row * (safeCellHeightPx + vSpacingPx)
                 )
             }
 
@@ -549,7 +563,8 @@ private fun EmotionCategoryGrid(
                 val col = tileIndex % columns
                 val centerX = columnX[col] + columnWidths[col] + hSpacingPx / 2
                 val sepX = centerX - separatorWidthPx / 2
-                val sepY = row * (cellHeightPx + vSpacingPx) + (cellHeightPx - separatorHeightPx) / 2
+                val sepY =
+                    row * (safeCellHeightPx + vSpacingPx) + (safeCellHeightPx - separatorHeightPx) / 2
                 placeable.placeRelative(x = sepX, y = sepY)
             }
         }
@@ -560,13 +575,16 @@ private fun EmotionCategoryGrid(
 private fun EmotionChip(
     emotion: Emotion,
     isSelected: Boolean,
+    labelTextStyle: TextStyle,
+    emojiSize: Dp,
+    labelTopSpacing: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = FeelFileCardDefaults.CONTAINER_ALPHA)
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = FeelFileCardDefaults.CONTAINER_ALPHA)
     }
 
     val contentColor = if (isSelected) {
@@ -578,7 +596,7 @@ private fun EmotionChip(
     val borderModifier = if (isSelected) {
         Modifier.border(SELECTED_BORDER_WIDTH, MaterialTheme.colorScheme.primary, TILE_SHAPE)
     } else {
-        Modifier
+        Modifier.border(UNSELECTED_BORDER_WIDTH, MaterialTheme.colorScheme.outlineVariant, TILE_SHAPE)
     }
 
     Column(
@@ -587,23 +605,27 @@ private fun EmotionChip(
             .background(containerColor)
             .then(borderModifier)
             .clickable(onClick = onClick)
-            .padding(start = 4.dp, end = 4.dp, top = 15.dp, bottom = 6.dp),
+            .padding(
+                horizontal = CHIP_HORIZONTAL_PADDING,
+                vertical = CHIP_VERTICAL_PADDING
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top
+        verticalArrangement = Arrangement.Center
     ) {
         Image(
             painter = painterResource(id = emotion.iconRes),
             contentDescription = null,
-            modifier = Modifier.size(36.dp)
+            modifier = Modifier.size(emojiSize)
         )
         Text(
             text = emotion.label,
-            style = MaterialTheme.typography.labelSmall,
+            style = labelTextStyle,
             color = contentColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp)
+            modifier = Modifier.padding(top = labelTopSpacing)
         )
     }
 }

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.sqlite.transaction
 import com.crustyoldhuman.feelfile.model.FeelEntry
 import com.crustyoldhuman.feelfile.model.FeelReminder
 import java.time.DayOfWeek
@@ -25,6 +26,7 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
             )
             """.trimIndent()
         )
+        createEntriesTimestampIndex(db)
         createRemindersTable(db)
     }
 
@@ -32,6 +34,18 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         if (oldVersion < 2) {
             createRemindersTable(db)
         }
+        if (oldVersion < 3) {
+            createEntriesTimestampIndex(db)
+        }
+    }
+
+    private fun createEntriesTimestampIndex(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS $IDX_ENTRIES_TIMESTAMP_ID
+            ON $TABLE_ENTRIES ($COL_TIMESTAMP_MILLIS DESC, $COL_ID DESC)
+            """.trimIndent()
+        )
     }
 
     private fun createRemindersTable(db: SQLiteDatabase) {
@@ -54,6 +68,23 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
             put(COL_EMOTION_IDS, emotionIds.joinToString(","))
         }
         return writableDatabase.insert(TABLE_ENTRIES, null, values)
+    }
+
+    fun insertEntries(entries: List<Pair<Long, List<String>>>): Int {
+        if (entries.isEmpty()) return 0
+        return writableDatabase.transaction {
+            var insertedCount = 0
+            val values = ContentValues()
+            entries.forEach { (timestampMillis, emotionIds) ->
+                values.clear()
+                values.put(COL_TIMESTAMP_MILLIS, timestampMillis)
+                values.put(COL_EMOTION_IDS, emotionIds.joinToString(","))
+                if (insert(TABLE_ENTRIES, null, values) != -1L) {
+                    insertedCount++
+                }
+            }
+            insertedCount
+        }
     }
 
     fun getAllEntries(): List<FeelEntry> {
@@ -92,6 +123,21 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
             "$COL_ID = ?",
             arrayOf(id.toString())
         )
+    }
+
+    fun deleteEntries(ids: Collection<Long>): Int {
+        if (ids.isEmpty()) return 0
+        return writableDatabase.transaction {
+            var deletedCount = 0
+            ids.forEach { id ->
+                deletedCount += delete(
+                    TABLE_ENTRIES,
+                    "$COL_ID = ?",
+                    arrayOf(id.toString())
+                )
+            }
+            deletedCount
+        }
     }
 
     fun insertReminder(
@@ -197,8 +243,9 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "feelfile.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
         private const val TABLE_ENTRIES = "feel_entries"
+        private const val IDX_ENTRIES_TIMESTAMP_ID = "idx_feel_entries_timestamp_id"
         private const val COL_ID = "id"
         private const val COL_TIMESTAMP_MILLIS = "timestamp_millis"
         private const val COL_EMOTION_IDS = "emotion_ids"

@@ -1,14 +1,22 @@
 package com.crustyoldhuman.feelfile.ui.history
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,8 +30,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -52,18 +65,39 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,20 +108,175 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
+import com.crustyoldhuman.feelfile.ui.common.StaggeredRiseEntranceState
+import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileCardDefaults
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private class PendingMonthCollapseAnchor(
+    val nonce: Long,
+    val collapsedMonthKey: String,
+    val collapsedGroupIndex: Int,
+    val anchorItemKey: String,
+    val desiredOffsetPx: Int,
+    val targetIndex: Int,
+    val targetScrollOffsetPx: Int,
+    val topClampShiftPx: Int
+)
+
+private fun computeMonthCollapseAnchor(
+    entriesListState: LazyListState,
+    monthGroups: List<HistoryMonthGroup>,
+    expandedMonthKeys: Set<String>,
+    groupIndex: Int,
+    topGapPx: Int,
+    expandedHeaderBottomGapPx: Int,
+    fallbackHeaderBaseHeightPx: Int,
+    fallbackEntryHeightPx: Int,
+    fallbackCollapseHeightPx: Int,
+    nonce: Long
+): PendingMonthCollapseAnchor {
+    val group = monthGroups[groupIndex]
+    val visibleItems = entriesListState.layoutInfo.visibleItemsInfo
+    val nextGroup = monthGroups.getOrNull(groupIndex + 1)
+    val collapseBtnKey = "month_collapse_${group.yearMonthKey}"
+    val collapseBtnInfo = visibleItems.firstOrNull { it.key == collapseBtnKey }
+    val nextHeaderKey = nextGroup?.let { "month_header_${it.yearMonthKey}" }
+    val nextHeaderInfo = nextHeaderKey?.let { key -> visibleItems.firstOrNull { it.key == key } }
+
+    val anchorItemKey: String
+    val desiredOffsetPx: Int
+    if (nextGroup != null && nextHeaderKey != null) {
+        anchorItemKey = nextHeaderKey
+        desiredOffsetPx = nextHeaderInfo?.offset
+            ?: collapseBtnInfo?.let { it.offset + it.size }
+                    ?: 0
+    } else {
+        anchorItemKey = "month_header_${group.yearMonthKey}"
+        desiredOffsetPx = collapseBtnInfo?.offset ?: 0
+    }
+
+    val measuredHeaderBaseHeightPx = when {
+        nextGroup != null && nextHeaderInfo != null -> {
+            val nextBottomPad = if (nextGroup.yearMonthKey in expandedMonthKeys) {
+                expandedHeaderBottomGapPx
+            } else {
+                0
+            }
+            (nextHeaderInfo.size - topGapPx - nextBottomPad).coerceAtLeast(1)
+        }
+        else -> {
+            val sampleHeader = visibleItems.firstOrNull { item ->
+                val key = item.key as? String ?: return@firstOrNull false
+                key.startsWith("month_header_")
+            }
+            if (sampleHeader != null) {
+                val sampleMonthKey = (sampleHeader.key as String).removePrefix("month_header_")
+                val sampleIdx = monthGroups.indexOfFirst { it.yearMonthKey == sampleMonthKey }
+                val sampleTopPad = if (sampleIdx > 0) topGapPx else 0
+                val sampleBottomPad = if (sampleMonthKey in expandedMonthKeys) {
+                    expandedHeaderBottomGapPx
+                } else {
+                    0
+                }
+                (sampleHeader.size - sampleTopPad - sampleBottomPad).coerceAtLeast(1)
+            } else {
+                fallbackHeaderBaseHeightPx
+            }
+        }
+    }
+
+    val measuredEntryHeightPx = visibleItems
+        .firstOrNull { it.key is Long }
+        ?.size
+        ?.coerceAtLeast(1)
+        ?: fallbackEntryHeightPx
+    val measuredCollapseHeightPx = collapseBtnInfo?.size?.coerceAtLeast(1) ?: fallbackCollapseHeightPx
+
+    val nextExpandedMonths = expandedMonthKeys - group.yearMonthKey
+    val postCollapseHeights = ArrayList<Int>(monthGroups.size)
+    var anchorNewIndex = 0
+    for (i in monthGroups.indices) {
+        val g = monthGroups[i]
+        val headerKey = "month_header_${g.yearMonthKey}"
+        if (headerKey == anchorItemKey) {
+            anchorNewIndex = postCollapseHeights.size
+            break
+        }
+        val gExpanded = g.yearMonthKey in nextExpandedMonths
+        val headerTopPad = if (i == 0) 0 else topGapPx
+        val headerBottomPad = if (gExpanded) expandedHeaderBottomGapPx else 0
+        postCollapseHeights.add(measuredHeaderBaseHeightPx + headerTopPad + headerBottomPad)
+
+        if (gExpanded) {
+            repeat(g.entries.size) {
+                postCollapseHeights.add(measuredEntryHeightPx)
+            }
+            postCollapseHeights.add(measuredCollapseHeightPx)
+        }
+    }
+
+    var targetIndex = anchorNewIndex
+    var targetScrollOffsetPx = 0
+    var topClampShiftPx = 0
+    if (desiredOffsetPx <= 0) {
+        targetScrollOffsetPx = (-desiredOffsetPx).coerceAtLeast(0)
+    } else {
+        var remaining = desiredOffsetPx
+        var idx = anchorNewIndex - 1
+        while (idx >= 0 && remaining > 0) {
+            val itemHeight = postCollapseHeights[idx]
+            if (itemHeight >= remaining) {
+                targetIndex = idx
+                targetScrollOffsetPx = itemHeight - remaining
+                remaining = 0
+            } else {
+                remaining -= itemHeight
+                targetIndex = idx
+                targetScrollOffsetPx = 0
+                idx--
+            }
+        }
+        if (nextGroup != null && remaining > 0) {
+            topClampShiftPx = remaining
+        }
+    }
+
+    return PendingMonthCollapseAnchor(
+        nonce = nonce,
+        collapsedMonthKey = group.yearMonthKey,
+        collapsedGroupIndex = groupIndex,
+        anchorItemKey = anchorItemKey,
+        desiredOffsetPx = desiredOffsetPx,
+        targetIndex = targetIndex,
+        targetScrollOffsetPx = targetScrollOffsetPx,
+        topClampShiftPx = topClampShiftPx
+    )
+}
 
 @Composable
 fun HistoryScreen(
     uiState: HistoryUiState,
     onTabSelect: (HistoryTab) -> Unit,
+    onToggleMonthExpand: (String) -> Unit,
     onToggleExpand: (Long) -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit,
     onEnterEditMode: () -> Unit,
@@ -96,6 +285,9 @@ fun HistoryScreen(
     onDontAskDeleteAgainChange: (Boolean) -> Unit,
     onConfirmDeleteEntry: () -> Unit,
     onDismissDeleteDialog: () -> Unit,
+    onRequestDeleteMonth: (String) -> Unit,
+    onConfirmDeleteMonth: () -> Unit,
+    onDismissDeleteMonthDialog: () -> Unit,
     onTrendsUnitSelect: (ExportRangeUnit) -> Unit,
     onTrendsAmountTextChange: (String) -> Unit,
     onTrendsAmountStep: (Int) -> Unit,
@@ -107,6 +299,9 @@ fun HistoryScreen(
     onExportFileNameChange: (String) -> Unit,
     onConfirmExport: () -> Unit,
     onDismissExportStatus: () -> Unit,
+    onRequestImport: () -> Unit,
+    onConfirmImport: () -> Unit,
+    onDismissImportDialog: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -116,8 +311,68 @@ fun HistoryScreen(
         initialPage = selectedTabIndex,
         pageCount = { tabs.size }
     )
+    val entriesListState = rememberLazyListState()
+    val trendsListState = rememberLazyListState()
+    val swirlPauseController = LocalSwirlPauseController.current
+    val scrollPauseToken = remember { Any() }
     val currentSelectedTab by rememberUpdatedState(uiState.selectedTab)
     val currentOnTabSelect by rememberUpdatedState(onTabSelect)
+    var hasEntriesOpened by remember {
+        mutableStateOf(selectedTabIndex == HistoryTab.ENTRIES.ordinal)
+    }
+    var hasTrendsOpened by remember {
+        mutableStateOf(selectedTabIndex == HistoryTab.TRENDS.ordinal)
+    }
+    val entriesEntranceState = rememberStaggeredRiseEntrance(
+        maxStaggerIndex = 10,
+        staggerStepMs = 35f,
+        itemDurationMs = 330f,
+        shouldStart = hasEntriesOpened
+    )
+    val trendsEntranceState = rememberStaggeredRiseEntrance(
+        maxStaggerIndex = 5,
+        staggerStepMs = 55f,
+        itemDurationMs = 330f,
+        shouldStart = hasTrendsOpened
+    )
+
+    LaunchedEffect(swirlPauseController, pagerState, entriesListState, trendsListState) {
+        if (swirlPauseController != null) {
+            snapshotFlow {
+                pagerState.isScrollInProgress ||
+                        entriesListState.isScrollInProgress ||
+                        trendsListState.isScrollInProgress
+            }
+                .distinctUntilChanged()
+                .collect { paused ->
+                    swirlPauseController.setPaused(scrollPauseToken, paused)
+                }
+        }
+    }
+
+    DisposableEffect(swirlPauseController) {
+        onDispose {
+            swirlPauseController?.setPaused(scrollPauseToken, false)
+        }
+    }
+
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+            val visiblePages = pagerState.layoutInfo.visiblePagesInfo
+            val entriesVisible = visiblePages.any { it.index == HistoryTab.ENTRIES.ordinal }
+            val trendsVisible = visiblePages.any { it.index == HistoryTab.TRENDS.ordinal }
+            entriesVisible to trendsVisible
+        }
+            .distinctUntilChanged()
+            .collect { (entriesVisible, trendsVisible) ->
+                if (entriesVisible && !hasEntriesOpened) {
+                    hasEntriesOpened = true
+                }
+                if (trendsVisible && !hasTrendsOpened) {
+                    hasTrendsOpened = true
+                }
+            }
+    }
 
     LaunchedEffect(selectedTabIndex) {
         if (pagerState.currentPage != selectedTabIndex || pagerState.currentPageOffsetFraction != 0f) {
@@ -153,7 +408,7 @@ fun HistoryScreen(
             }
 
             Text(
-                text = "View History",
+                text = "Your FeelFile",
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -170,6 +425,10 @@ fun HistoryScreen(
                     DropdownMenuItem(
                         text = { Text(text = "Export History") },
                         onClick = onOpenExportDialog
+                    )
+                    DropdownMenuItem(
+                        text = { Text(text = "Import History") },
+                        onClick = onRequestImport
                     )
                     DropdownMenuItem(
                         text = { Text(text = "Edit History") },
@@ -223,8 +482,156 @@ fun HistoryScreen(
         ) { page ->
             when (tabs[page]) {
                 HistoryTab.ENTRIES -> {
+                    val weekStartColor = Color(0xFFB8BCC2)
+                    val weekEndColor = Color(0xFF0C0C0C)
+                    val density = LocalDensity.current
+                    val topGapPx = with(density) { 12.dp.toPx().roundToInt() }
+                    val expandedHeaderBottomGapPx = with(density) { 10.dp.toPx().roundToInt() }
+                    val fallbackHeaderBaseHeightPx = with(density) { 52.dp.toPx().roundToInt() }
+                    val fallbackEntryHeightPx = with(density) { 78.dp.toPx().roundToInt() }
+                    val fallbackCollapseHeightPx = with(density) { 48.dp.toPx().roundToInt() }
+                    val collapseTuckPx = with(density) { 16.dp.toPx() }
+                    val revealSlidePx = with(density) { 20.dp.toPx() }
+
+                    var collapsingMonthKey by remember { mutableStateOf<String?>(null) }
+                    val bottomCollapseProgress = remember { Animatable(1f) }
+                    val revealProgress = remember { Animatable(1f) }
+                    val anchorClampOffsetY = remember { Animatable(0f) }
+
+                    var pendingCollapseAnchor by remember { mutableStateOf<PendingMonthCollapseAnchor?>(null) }
+                    var appliedAnchorNonce by remember { mutableLongStateOf(-1L) }
+                    var nextAnchorNonce by remember { mutableLongStateOf(0L) }
+
+                    val currentMonthGroups by rememberUpdatedState(uiState.monthGroups)
+                    val currentExpandedMonthKeys by rememberUpdatedState(uiState.expandedMonthKeys)
+                    val currentOnToggleMonthExpand by rememberUpdatedState(onToggleMonthExpand)
+
+                    val activeAnchor = pendingCollapseAnchor
+                    val isAnchoredMonthCollapsed = activeAnchor != null &&
+                            activeAnchor.collapsedMonthKey !in uiState.expandedMonthKeys
+                    val revealAnchor = activeAnchor?.takeIf { isAnchoredMonthCollapsed }
+
+                    LaunchedEffect(collapsingMonthKey) {
+                        val targetMonthKey = collapsingMonthKey ?: return@LaunchedEffect
+                        var handedOffToAnchor = false
+                        try {
+                            bottomCollapseProgress.snapTo(1f)
+                            bottomCollapseProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = tween(durationMillis = 160)
+                            )
+                            val groups = currentMonthGroups
+                            val expanded = currentExpandedMonthKeys
+                            val targetGroupIndex = groups.indexOfFirst { it.yearMonthKey == targetMonthKey }
+                            if (targetGroupIndex >= 0 && targetMonthKey in expanded) {
+                                nextAnchorNonce += 1L
+                                val anchor = computeMonthCollapseAnchor(
+                                    entriesListState = entriesListState,
+                                    monthGroups = groups,
+                                    expandedMonthKeys = expanded,
+                                    groupIndex = targetGroupIndex,
+                                    topGapPx = topGapPx,
+                                    expandedHeaderBottomGapPx = expandedHeaderBottomGapPx,
+                                    fallbackHeaderBaseHeightPx = fallbackHeaderBaseHeightPx,
+                                    fallbackEntryHeightPx = fallbackEntryHeightPx,
+                                    fallbackCollapseHeightPx = fallbackCollapseHeightPx,
+                                    nonce = nextAnchorNonce
+                                )
+                                revealProgress.snapTo(0f)
+                                anchorClampOffsetY.snapTo(anchor.topClampShiftPx.toFloat())
+                                pendingCollapseAnchor = anchor
+                                handedOffToAnchor = true
+                                currentOnToggleMonthExpand(targetMonthKey)
+                            }
+                        } finally {
+                            if (!handedOffToAnchor) {
+                                if (collapsingMonthKey == targetMonthKey) {
+                                    collapsingMonthKey = null
+                                }
+                                withContext(NonCancellable) {
+                                    bottomCollapseProgress.snapTo(1f)
+                                }
+                            }
+                        }
+                    }
+
+                    SideEffect {
+                        if (activeAnchor != null &&
+                            isAnchoredMonthCollapsed &&
+                            appliedAnchorNonce != activeAnchor.nonce
+                        ) {
+                            appliedAnchorNonce = activeAnchor.nonce
+                            entriesListState.requestScrollToItem(
+                                index = activeAnchor.targetIndex,
+                                scrollOffset = activeAnchor.targetScrollOffsetPx
+                            )
+                        }
+                    }
+
+                    LaunchedEffect(activeAnchor?.nonce, isAnchoredMonthCollapsed) {
+                        val anchor = activeAnchor ?: return@LaunchedEffect
+                        if (!isAnchoredMonthCollapsed) return@LaunchedEffect
+
+                        try {
+                            val actualInfo = entriesListState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == anchor.anchorItemKey }
+                            if (actualInfo != null && !entriesListState.isScrollInProgress) {
+                                val delta = actualInfo.offset - anchor.desiredOffsetPx
+                                val clampedAtTop = entriesListState.firstVisibleItemIndex == 0 &&
+                                        entriesListState.firstVisibleItemScrollOffset == 0 &&
+                                        delta < 0
+                                val clampedAtBottom = !entriesListState.canScrollForward && delta > 0
+                                if (abs(delta) > 1 && !clampedAtTop && !clampedAtBottom) {
+                                    entriesListState.scrollBy(delta.toFloat())
+                                }
+                            }
+
+                            coroutineScope {
+                                launch {
+                                    revealProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 220)
+                                    )
+                                }
+                                if (anchorClampOffsetY.value != 0f) {
+                                    launch {
+                                        anchorClampOffsetY.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (pendingCollapseAnchor?.nonce == anchor.nonce) {
+                                pendingCollapseAnchor = null
+                            }
+                            if (collapsingMonthKey == anchor.collapsedMonthKey) {
+                                collapsingMonthKey = null
+                            }
+                            withContext(NonCancellable) {
+                                bottomCollapseProgress.snapTo(1f)
+                                revealProgress.snapTo(1f)
+                                anchorClampOffsetY.snapTo(0f)
+                            }
+                        }
+                    }
+
+                    val entriesFirstAnimatedIndex = remember {
+                        entriesListState.firstVisibleItemIndex
+                    }
+
+                    val itemFadeInSpec = remember { tween<Float>(durationMillis = 220) }
+                    val itemFadeOutSpec = remember { tween<Float>(durationMillis = 160) }
+                    val itemPlacementSpec = remember {
+                        spring(
+                            stiffness = Spring.StiffnessMediumLow,
+                            visibilityThreshold = IntOffset.VisibilityThreshold
+                        )
+                    }
+
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (uiState.entries.isEmpty()) {
+                        if (uiState.monthGroups.isEmpty()) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
@@ -237,54 +644,285 @@ fun HistoryScreen(
                             }
                         } else {
                             LazyColumn(
+                                state = entriesListState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     top = 16.dp,
                                     end = 16.dp,
                                     bottom = if (uiState.isEditMode) 88.dp else 16.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                )
                             ) {
-                                items(
-                                    items = uiState.entries,
-                                    key = { it.id }
-                                ) { entry ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        HistoryEntryCard(
-                                            entry = entry,
-                                            onToggleExpand = { onToggleExpand(entry.id) },
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                var flatItemIndex = 0
+                                uiState.monthGroups.forEachIndexed { groupIndex, group ->
+                                    val isMonthExpanded = group.yearMonthKey in uiState.expandedMonthKeys
+                                    val isBottomCollapsing = collapsingMonthKey == group.yearMonthKey
+                                    val revealModifier = when {
+                                        revealAnchor == null -> Modifier
+                                        groupIndex <= revealAnchor.collapsedGroupIndex -> Modifier.graphicsLayer {
+                                            val p = revealProgress.value
+                                            alpha = p
+                                            translationY = -(1f - p) * revealSlidePx
+                                        }
+                                        revealAnchor.topClampShiftPx > 0 -> Modifier.graphicsLayer {
+                                            translationY = anchorClampOffsetY.value
+                                        }
+                                        else -> Modifier
+                                    }
+                                    val collapsingItemModifier = if (isBottomCollapsing) {
+                                        Modifier.graphicsLayer {
+                                            val p = bottomCollapseProgress.value
+                                            alpha = p
+                                            translationY = -(1f - p) * collapseTuckPx
+                                        }
+                                    } else {
+                                        revealModifier
+                                    }
 
-                                        AnimatedVisibility(
-                                            visible = uiState.isEditMode,
-                                            enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                                            exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+                                    val headerFlatIndex = flatItemIndex++
+                                    item(
+                                        key = "month_header_${group.yearMonthKey}",
+                                        contentType = "history_month_header"
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .animateItem(
+                                                    fadeInSpec = itemFadeInSpec,
+                                                    placementSpec = itemPlacementSpec,
+                                                    fadeOutSpec = itemFadeOutSpec
+                                                )
+                                                .then(revealModifier)
+                                                .staggeredRiseEntrance(
+                                                    state = entriesEntranceState,
+                                                    staggerIndex = headerFlatIndex - entriesFirstAnimatedIndex
+                                                )
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    top = if (groupIndex == 0) 0.dp else 12.dp,
+                                                    bottom = if (isMonthExpanded) 10.dp else 0.dp
+                                                ),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                FilledIconButton(
-                                                    onClick = { onRequestDeleteEntry(entry.id) },
-                                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                                        containerColor = Color(0xFFD32F2F),
-                                                        contentColor = Color.White
-                                                    ),
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .semantics {
-                                                            contentDescription = "Delete entry ${entry.formattedDateTime}"
-                                                        }
-                                                ) {
-                                                    Text(
-                                                        text = "✕",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
+                                            HistoryMonthHeaderCard(
+                                                headerLabel = group.headerLabel,
+                                                entryCount = group.entries.size,
+                                                isExpanded = isMonthExpanded,
+                                                onClick = { onToggleMonthExpand(group.yearMonthKey) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+
+                                            AnimatedVisibility(
+                                                visible = uiState.isEditMode,
+                                                enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+                                                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    FilledIconButton(
+                                                        onClick = { onRequestDeleteMonth(group.yearMonthKey) },
+                                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                                            containerColor = Color(0xFFD32F2F),
+                                                            contentColor = Color.White
+                                                        ),
+                                                        modifier = Modifier
+                                                            .size(36.dp)
+                                                            .semantics {
+                                                                contentDescription = "Delete all entries in ${group.headerLabel}"
+                                                            }
+                                                    ) {
+                                                        Text(
+                                                            text = "✕",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
                                                 }
+                                            }
+                                        }
+                                    }
+
+                                    if (isMonthExpanded) {
+                                        val entriesStartFlatIndex = flatItemIndex
+                                        flatItemIndex += group.entries.size
+                                        val lastEntryIndex = group.entries.lastIndex
+                                        itemsIndexed(
+                                            items = group.entries,
+                                            key = { _, entry -> entry.id },
+                                            contentType = { _, _ -> "history_entry" }
+                                        ) { entryIndex, entry ->
+                                            val isExpanded = entry.id in uiState.expandedEntryIds
+                                            val connectsToNext =
+                                                entry.weekConnector == WeekConnectorPosition.START ||
+                                                        entry.weekConnector == WeekConnectorPosition.MIDDLE
+                                            val isLastInMonth = entryIndex == lastEntryIndex
+                                            val bottomPadding = when {
+                                                isLastInMonth -> 8.dp
+                                                connectsToNext -> 8.dp
+                                                else -> 14.dp
+                                            }
+                                            val headerHeightPx = remember(entry.id) { mutableIntStateOf(0) }
+                                            val onHeaderHeightMeasured = remember(entry.id) {
+                                                { measuredHeight: Int ->
+                                                    headerHeightPx.intValue = measuredHeight
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier
+                                                    .animateItem(
+                                                        fadeInSpec = itemFadeInSpec,
+                                                        placementSpec = itemPlacementSpec,
+                                                        fadeOutSpec = itemFadeOutSpec
+                                                    )
+                                                    .then(collapsingItemModifier)
+                                                    .staggeredRiseEntrance(
+                                                        state = entriesEntranceState,
+                                                        staggerIndex = entriesStartFlatIndex + entryIndex - entriesFirstAnimatedIndex
+                                                    )
+                                                    .fillMaxWidth()
+                                                    .drawBehind {
+                                                        val railX = 7.dp.toPx()
+                                                        val strokeWidth = 2.dp.toPx()
+                                                        val dotRadius = 3.5.dp.toPx()
+                                                        val bottomPadPx = bottomPadding.toPx()
+                                                        val cardContentHeight =
+                                                            (size.height - bottomPadPx).coerceAtLeast(dotRadius * 2f)
+                                                        val measuredHeaderHeight = headerHeightPx.intValue
+                                                        val anchorY = if (measuredHeaderHeight > 0) {
+                                                            (measuredHeaderHeight / 2f).coerceIn(
+                                                                dotRadius,
+                                                                cardContentHeight - dotRadius
+                                                            )
+                                                        } else {
+                                                            (cardContentHeight / 2f).coerceAtLeast(dotRadius)
+                                                        }
+                                                        val entryWeekLineColor = lerp(
+                                                            weekStartColor,
+                                                            weekEndColor,
+                                                            entry.weekProgress
+                                                        )
+                                                        val entryWeekDotColor = lerp(
+                                                            entryWeekLineColor,
+                                                            Color.Black,
+                                                            0.12f
+                                                        )
+
+                                                        when (entry.weekConnector) {
+                                                            WeekConnectorPosition.START -> {
+                                                                drawLine(
+                                                                    color = entryWeekLineColor,
+                                                                    start = Offset(railX, anchorY),
+                                                                    end = Offset(railX, size.height),
+                                                                    strokeWidth = strokeWidth,
+                                                                    cap = StrokeCap.Butt
+                                                                )
+                                                            }
+                                                            WeekConnectorPosition.MIDDLE -> {
+                                                                drawLine(
+                                                                    color = entryWeekLineColor,
+                                                                    start = Offset(railX, 0f),
+                                                                    end = Offset(railX, size.height),
+                                                                    strokeWidth = strokeWidth,
+                                                                    cap = StrokeCap.Butt
+                                                                )
+                                                            }
+                                                            WeekConnectorPosition.END -> {
+                                                                drawLine(
+                                                                    color = entryWeekLineColor,
+                                                                    start = Offset(railX, 0f),
+                                                                    end = Offset(railX, anchorY),
+                                                                    strokeWidth = strokeWidth,
+                                                                    cap = StrokeCap.Butt
+                                                                )
+                                                            }
+                                                            WeekConnectorPosition.STANDALONE -> Unit
+                                                        }
+
+                                                        drawCircle(
+                                                            color = entryWeekDotColor,
+                                                            radius = dotRadius,
+                                                            center = Offset(railX, anchorY)
+                                                        )
+                                                    }
+                                                    .padding(start = 18.dp, bottom = bottomPadding),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                HistoryEntryCard(
+                                                    entry = entry,
+                                                    isExpanded = isExpanded,
+                                                    onToggleExpand = onToggleExpand,
+                                                    onHeaderHeightMeasured = onHeaderHeightMeasured,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+
+                                                AnimatedVisibility(
+                                                    visible = uiState.isEditMode,
+                                                    enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
+                                                    exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Spacer(modifier = Modifier.width(8.dp))
+                                                        FilledIconButton(
+                                                            onClick = { onRequestDeleteEntry(entry.id) },
+                                                            colors = IconButtonDefaults.filledIconButtonColors(
+                                                                containerColor = Color(0xFFD32F2F),
+                                                                contentColor = Color.White
+                                                            ),
+                                                            modifier = Modifier
+                                                                .size(36.dp)
+                                                                .semantics {
+                                                                    contentDescription = "Delete entry ${entry.formattedDateTime}"
+                                                                }
+                                                        ) {
+                                                            Text(
+                                                                text = "✕",
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        val collapseFlatIndex = flatItemIndex++
+                                        item(
+                                            key = "month_collapse_${group.yearMonthKey}",
+                                            contentType = "history_month_collapse"
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .animateItem(
+                                                        fadeInSpec = itemFadeInSpec,
+                                                        placementSpec = itemPlacementSpec,
+                                                        fadeOutSpec = itemFadeOutSpec
+                                                    )
+                                                    .then(collapsingItemModifier)
+                                                    .staggeredRiseEntrance(
+                                                        state = entriesEntranceState,
+                                                        staggerIndex = collapseFlatIndex - entriesFirstAnimatedIndex
+                                                    )
+                                                    .fillMaxWidth()
+                                                    .padding(bottom = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                HistoryMonthCollapseButton(
+                                                    headerLabel = group.headerLabel,
+                                                    onClick = {
+                                                        if (collapsingMonthKey != null) return@HistoryMonthCollapseButton
+                                                        val headerKey = "month_header_${group.yearMonthKey}"
+                                                        val headerInfo = entriesListState.layoutInfo.visibleItemsInfo
+                                                            .firstOrNull { it.key == headerKey }
+                                                        val isHeaderAnchored = headerInfo != null &&
+                                                                headerInfo.index >= entriesListState.firstVisibleItemIndex
+
+                                                        if (isHeaderAnchored) {
+                                                            onToggleMonthExpand(group.yearMonthKey)
+                                                        } else {
+                                                            collapsingMonthKey = group.yearMonthKey
+                                                        }
+                                                    }
+                                                )
                                             }
                                         }
                                     }
@@ -311,6 +949,8 @@ fun HistoryScreen(
 
                 HistoryTab.TRENDS -> {
                     HistoryTrendsContent(
+                        entranceState = trendsEntranceState,
+                        listState = trendsListState,
                         unit = uiState.trendsUnit,
                         amountText = uiState.trendsAmountText,
                         errorMessage = uiState.trendsErrorMessage,
@@ -340,6 +980,15 @@ fun HistoryScreen(
         )
     }
 
+    uiState.pendingImportPreview?.let { importPreview ->
+        ImportHistoryConfirmationDialog(
+            preview = importPreview,
+            isImporting = uiState.isImporting,
+            onConfirmImport = onConfirmImport,
+            onDismiss = onDismissImportDialog
+        )
+    }
+
     uiState.pendingDeleteEntry?.let { entryToDelete ->
         DeleteEntryConfirmationDialog(
             entryDateTime = entryToDelete.formattedDateTime,
@@ -349,6 +998,164 @@ fun HistoryScreen(
             onDismiss = onDismissDeleteDialog
         )
     }
+
+    uiState.pendingDeleteMonth?.let { monthToDelete ->
+        DeleteMonthConfirmationDialog(
+            monthLabel = monthToDelete.headerLabel,
+            entryCount = monthToDelete.entries.size,
+            onConfirmDelete = onConfirmDeleteMonth,
+            onDismiss = onDismissDeleteMonthDialog
+        )
+    }
+}
+
+@Composable
+private fun ImportHistoryConfirmationDialog(
+    preview: HistoryImportPreview,
+    isImporting: Boolean,
+    onConfirmImport: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val foundWord = if (preview.totalFound == 1) "entry" else "entries"
+    val newWord = if (preview.newEntriesCount == 1) "new entry" else "new entries"
+    val dupWord = if (preview.duplicateCount == 1) "duplicate" else "duplicates"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(text = "Import History")
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Found ${preview.totalFound} $foundWord (${preview.dateSpan}).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+
+                if (preview.newEntriesCount > 0) {
+                    val summary = if (preview.duplicateCount > 0) {
+                        "${preview.newEntriesCount} $newWord will be added and ${preview.duplicateCount} $dupWord will be skipped."
+                    } else {
+                        "${preview.newEntriesCount} $newWord will be added to your FeelFile."
+                    }
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    Text(
+                        text = "All entries in this file are already in your FeelFile.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                if (preview.skippedEntryCount > 0) {
+                    val skippedWord = if (preview.skippedEntryCount == 1) "entry" else "entries"
+                    Text(
+                        text = "${preview.skippedEntryCount} unreadable $skippedWord will be ignored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (preview.isLegacyFormat) {
+                    Text(
+                        text = "Legacy HTML export detected. Timestamps will be imported to the nearest minute.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Text(
+                    text = "Existing entries will not be overwritten or deleted.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            if (preview.newEntriesCount > 0) {
+                Button(
+                    onClick = onConfirmImport,
+                    enabled = !isImporting
+                ) {
+                    Text(
+                        text = if (isImporting) {
+                            "Importing..."
+                        } else {
+                            "Import ${preview.newEntriesCount}"
+                        }
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isImporting
+            ) {
+                Text(text = if (preview.newEntriesCount > 0) "Cancel" else "Close")
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteMonthConfirmationDialog(
+    monthLabel: String,
+    entryCount: Int,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val countPhrase = if (entryCount == 1) {
+        "the 1 entry"
+    } else {
+        "all $entryCount entries"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(text = "Delete Entire Month?")
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "You are about to permanently delete $countPhrase from $monthLabel.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "This will erase the entire month from your FeelFile history and cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFFD32F2F),
+                    contentColor = Color.White
+                )
+            ) {
+                Text(text = "Delete Month")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -510,8 +1317,132 @@ private fun categoryVisualColors(category: EmotionCategory): CategoryVisualColor
     }
 }
 
+private enum class LazyCardSlicePosition {
+    TOP,
+    MIDDLE,
+    BOTTOM
+}
+
+@Composable
+private fun LazyCardSlice(
+    position: LazyCardSlicePosition,
+    cardColors: androidx.compose.material3.CardColors,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
+    val cornerRadius = 12.dp
+    val shape = when (position) {
+        LazyCardSlicePosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+        LazyCardSlicePosition.MIDDLE -> RectangleShape
+        LazyCardSlicePosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardColors.containerColor)
+            .drawWithContent {
+                drawContent()
+                val strokeWidth = 1.dp.toPx()
+                val halfStroke = strokeWidth / 2f
+                val cornerPx = cornerRadius.toPx()
+                val arcR = (cornerPx - halfStroke).coerceAtLeast(0f)
+                val r = halfStroke + arcR
+
+                when (position) {
+                    LazyCardSlicePosition.TOP -> {
+                        val path = Path().apply {
+                            moveTo(halfStroke, size.height)
+                            lineTo(halfStroke, r)
+                            arcTo(
+                                rect = Rect(
+                                    left = halfStroke,
+                                    top = halfStroke,
+                                    right = halfStroke + 2f * arcR,
+                                    bottom = halfStroke + 2f * arcR
+                                ),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false
+                            )
+                            lineTo(size.width - r, halfStroke)
+                            arcTo(
+                                rect = Rect(
+                                    left = size.width - halfStroke - 2f * arcR,
+                                    top = halfStroke,
+                                    right = size.width - halfStroke,
+                                    bottom = halfStroke + 2f * arcR
+                                ),
+                                startAngleDegrees = 270f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false
+                            )
+                            lineTo(size.width - halfStroke, size.height)
+                        }
+                        drawPath(path = path, color = borderColor, style = Stroke(width = strokeWidth))
+                    }
+
+                    LazyCardSlicePosition.MIDDLE -> {
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(halfStroke, 0f),
+                            end = Offset(halfStroke, size.height),
+                            strokeWidth = strokeWidth
+                        )
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(size.width - halfStroke, 0f),
+                            end = Offset(size.width - halfStroke, size.height),
+                            strokeWidth = strokeWidth
+                        )
+                    }
+
+                    LazyCardSlicePosition.BOTTOM -> {
+                        val path = Path().apply {
+                            moveTo(halfStroke, 0f)
+                            lineTo(halfStroke, size.height - r)
+                            arcTo(
+                                rect = Rect(
+                                    left = halfStroke,
+                                    top = size.height - halfStroke - 2f * arcR,
+                                    right = halfStroke + 2f * arcR,
+                                    bottom = size.height - halfStroke
+                                ),
+                                startAngleDegrees = 180f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false
+                            )
+                            lineTo(size.width - r, size.height - halfStroke)
+                            arcTo(
+                                rect = Rect(
+                                    left = size.width - halfStroke - 2f * arcR,
+                                    top = size.height - halfStroke - 2f * arcR,
+                                    right = size.width - halfStroke,
+                                    bottom = size.height - halfStroke
+                                ),
+                                startAngleDegrees = 90f,
+                                sweepAngleDegrees = -90f,
+                                forceMoveTo = false
+                            )
+                            lineTo(size.width - halfStroke, 0f)
+                        }
+                        drawPath(path = path, color = borderColor, style = Stroke(width = strokeWidth))
+                    }
+                }
+            }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides cardColors.contentColor) {
+            content()
+        }
+    }
+}
+
 @Composable
 private fun HistoryTrendsContent(
+    entranceState: StaggeredRiseEntranceState,
+    listState: LazyListState,
     unit: ExportRangeUnit,
     amountText: String,
     errorMessage: String?,
@@ -522,13 +1453,24 @@ private fun HistoryTrendsContent(
     modifier: Modifier = Modifier
 ) {
     val cardColors = FeelFileCardDefaults.outlinedCardColors()
+    val freqCount = trendsData?.emotionFrequencies?.size ?: 0
+    val firstAnimatedGroupIndex = remember {
+        val firstVisibleItem = listState.firstVisibleItemIndex
+        when {
+            firstVisibleItem <= 2 -> firstVisibleItem
+            freqCount > 0 && firstVisibleItem <= 3 + freqCount -> 3
+            freqCount > 0 -> 4
+            else -> 3
+        }
+    }
+    val monthlyGroupIndex = if (freqCount > 0) 4 else 3
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(16.dp)
     ) {
-        item(key = "trends_range_selector") {
+        item(key = "trends_range_selector", contentType = "trends_range") {
             TrendsRangeSelectorCard(
                 unit = unit,
                 amountText = amountText,
@@ -536,16 +1478,20 @@ private fun HistoryTrendsContent(
                 onUnitSelect = onUnitSelect,
                 onAmountTextChange = onAmountTextChange,
                 onAmountStep = onAmountStep,
-                cardColors = cardColors
+                cardColors = cardColors,
+                modifier = Modifier.staggeredRiseEntrance(entranceState, -firstAnimatedGroupIndex)
             )
         }
 
         if (trendsData != null) {
             if (trendsData.totalEntries == 0) {
-                item(key = "trends_empty") {
+                item(key = "trends_empty", contentType = "trends_empty") {
                     OutlinedCard(
                         colors = cardColors,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .staggeredRiseEntrance(entranceState, 1 - firstAnimatedGroupIndex)
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
                     ) {
                         Text(
                             text = "No entries found in the ${trendsData.rangeLabel.lowercase(Locale.US)}.",
@@ -556,35 +1502,127 @@ private fun HistoryTrendsContent(
                     }
                 }
             } else {
-                item(key = "trends_overview") {
+                item(key = "trends_overview", contentType = "trends_overview") {
                     TrendsOverviewCard(
                         trendsData = trendsData,
-                        cardColors = cardColors
+                        cardColors = cardColors,
+                        modifier = Modifier
+                            .staggeredRiseEntrance(entranceState, 1 - firstAnimatedGroupIndex)
+                            .padding(top = 12.dp)
                     )
                 }
 
-                item(key = "trends_mood_balance") {
+                item(key = "trends_mood_balance", contentType = "trends_mood_balance") {
                     TrendsMoodBalanceCard(
                         trendsData = trendsData,
-                        cardColors = cardColors
+                        cardColors = cardColors,
+                        modifier = Modifier
+                            .staggeredRiseEntrance(entranceState, 2 - firstAnimatedGroupIndex)
+                            .padding(top = 12.dp)
                     )
                 }
 
                 if (trendsData.emotionFrequencies.isNotEmpty()) {
-                    item(key = "trends_emotion_frequencies") {
-                        TrendsEmotionFrequencyCard(
-                            frequencies = trendsData.emotionFrequencies,
-                            cardColors = cardColors
-                        )
+                    val freqSliceEntrance = Modifier.staggeredRiseEntrance(
+                        state = entranceState,
+                        staggerIndex = 3 - firstAnimatedGroupIndex,
+                        animateVerticalScale = false
+                    )
+                    item(
+                        key = "trends_emotion_frequencies_header",
+                        contentType = "trends_section_header"
+                    ) {
+                        LazyCardSlice(
+                            position = LazyCardSlicePosition.TOP,
+                            cardColors = cardColors,
+                            modifier = freqSliceEntrance.padding(top = 12.dp)
+                        ) {
+                            Text(
+                                text = "Emotion Frequency",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    top = 16.dp,
+                                    end = 16.dp,
+                                    bottom = 12.dp
+                                )
+                            )
+                        }
+                    }
+
+                    val lastFreqIndex = trendsData.emotionFrequencies.lastIndex
+                    itemsIndexed(
+                        items = trendsData.emotionFrequencies,
+                        key = { _, item -> "freq_${item.emotion.id}" },
+                        contentType = { _, _ -> "trends_emotion_frequency_row" }
+                    ) { index, item ->
+                        val isLast = index == lastFreqIndex
+                        LazyCardSlice(
+                            position = if (isLast) {
+                                LazyCardSlicePosition.BOTTOM
+                            } else {
+                                LazyCardSlicePosition.MIDDLE
+                            },
+                            cardColors = cardColors,
+                            modifier = freqSliceEntrance
+                        ) {
+                            TrendsEmotionFrequencyRow(
+                                item = item,
+                                isLast = isLast
+                            )
+                        }
                     }
                 }
 
                 if (trendsData.monthlyBreakdown.isNotEmpty()) {
-                    item(key = "trends_monthly_breakdown") {
-                        TrendsMonthlyBreakdownCard(
-                            monthlyBreakdown = trendsData.monthlyBreakdown,
-                            cardColors = cardColors
-                        )
+                    val monthlySliceEntrance = Modifier.staggeredRiseEntrance(
+                        state = entranceState,
+                        staggerIndex = monthlyGroupIndex - firstAnimatedGroupIndex,
+                        animateVerticalScale = false
+                    )
+                    item(
+                        key = "trends_monthly_breakdown_header",
+                        contentType = "trends_section_header"
+                    ) {
+                        LazyCardSlice(
+                            position = LazyCardSlicePosition.TOP,
+                            cardColors = cardColors,
+                            modifier = monthlySliceEntrance.padding(top = 12.dp)
+                        ) {
+                            Text(
+                                text = "Monthly Activity",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(
+                                    start = 16.dp,
+                                    top = 16.dp,
+                                    end = 16.dp,
+                                    bottom = 12.dp
+                                )
+                            )
+                        }
+                    }
+
+                    val lastMonthIndex = trendsData.monthlyBreakdown.lastIndex
+                    itemsIndexed(
+                        items = trendsData.monthlyBreakdown,
+                        key = { _, item -> "month_${item.monthLabel}" },
+                        contentType = { _, _ -> "trends_monthly_row" }
+                    ) { index, month ->
+                        val isLast = index == lastMonthIndex
+                        LazyCardSlice(
+                            position = if (isLast) {
+                                LazyCardSlicePosition.BOTTOM
+                            } else {
+                                LazyCardSlicePosition.MIDDLE
+                            },
+                            cardColors = cardColors,
+                            modifier = monthlySliceEntrance
+                        ) {
+                            TrendsMonthlyBreakdownRow(
+                                month = month,
+                                isLast = isLast
+                            )
+                        }
                     }
                 }
             }
@@ -600,7 +1638,8 @@ private fun TrendsRangeSelectorCard(
     onUnitSelect: (ExportRangeUnit) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
-    cardColors: androidx.compose.material3.CardColors
+    cardColors: androidx.compose.material3.CardColors,
+    modifier: Modifier = Modifier
 ) {
     val parsedAmount = amountText.toIntOrNull()
     val maxAllowed = if (unit == ExportRangeUnit.WEEKS) {
@@ -613,7 +1652,7 @@ private fun TrendsRangeSelectorCard(
 
     OutlinedCard(
         colors = cardColors,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
@@ -696,14 +1735,15 @@ private fun TrendsRangeSelectorCard(
 @Composable
 private fun TrendsOverviewCard(
     trendsData: HistoryTrendsData,
-    cardColors: androidx.compose.material3.CardColors
+    cardColors: androidx.compose.material3.CardColors,
+    modifier: Modifier = Modifier
 ) {
     val locale = Locale.getDefault()
     val avgFormatted = String.format(locale, "%.1f", trendsData.averageFeelsPerEntry)
 
     OutlinedCard(
         colors = cardColors,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
@@ -794,7 +1834,8 @@ private fun TrendStatTile(
 @Composable
 private fun TrendsMoodBalanceCard(
     trendsData: HistoryTrendsData,
-    cardColors: androidx.compose.material3.CardColors
+    cardColors: androidx.compose.material3.CardColors,
+    modifier: Modifier = Modifier
 ) {
     val locale = Locale.getDefault()
     val positiveCount = trendsData.categoryStats
@@ -806,7 +1847,7 @@ private fun TrendsMoodBalanceCard(
 
     OutlinedCard(
         colors = cardColors,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
@@ -937,147 +1978,129 @@ private fun StackedCategoryBar(
 }
 
 @Composable
-private fun TrendsEmotionFrequencyCard(
-    frequencies: List<EmotionTrendItem>,
-    cardColors: androidx.compose.material3.CardColors
+private fun TrendsEmotionFrequencyRow(
+    item: EmotionTrendItem,
+    isLast: Boolean
 ) {
     val locale = Locale.getDefault()
+    val visual = categoryVisualColors(item.emotion.category)
+    val entryPct = String.format(locale, "%.1f%%", item.entryPercentage)
 
-    OutlinedCard(
-        colors = cardColors,
-        modifier = Modifier.fillMaxWidth()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "Emotion Frequency",
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            frequencies.forEachIndexed { index, item ->
-                val visual = categoryVisualColors(item.emotion.category)
-                val entryPct = String.format(locale, "%.1f%%", item.entryPercentage)
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Image(
-                                painter = painterResource(id = item.emotion.iconRes),
-                                contentDescription = null,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = item.emotion.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Text(
-                            text = "${item.count} ($entryPct)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(item.relativeBarFraction.coerceIn(0f, 1f))
-                                .fillMaxSize()
-                                .background(visual.barFill)
-                        )
-                    }
+                    EmotionIconImage(
+                        iconRes = item.emotion.iconRes,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = item.emotion.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
 
-                if (index < frequencies.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Text(
+                    text = "${item.count} ($entryPct)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(item.relativeBarFraction.coerceIn(0f, 1f))
+                        .fillMaxSize()
+                        .background(visual.barFill)
+                )
+            }
+        }
+
+        if (isLast) {
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun TrendsMonthlyBreakdownCard(
-    monthlyBreakdown: List<MonthlyTrendItem>,
-    cardColors: androidx.compose.material3.CardColors
+private fun TrendsMonthlyBreakdownRow(
+    month: MonthlyTrendItem,
+    isLast: Boolean
 ) {
-    OutlinedCard(
-        colors = cardColors,
-        modifier = Modifier.fillMaxWidth()
+    val entryLabel = if (month.entryCount == 1) "1 entry" else "${month.entryCount} entries"
+    val feelLabel = if (month.totalFeels == 1) "1 feel" else "${month.totalFeels} feels"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "Monthly Activity",
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            monthlyBreakdown.forEachIndexed { index, month ->
-                val entryLabel = if (month.entryCount == 1) "1 entry" else "${month.entryCount} entries"
-                val feelLabel = if (month.totalFeels == 1) "1 feel" else "${month.totalFeels} feels"
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = month.monthLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.alignByBaseline()
-                        )
-                        Text(
-                            text = "$entryLabel • $feelLabel",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.alignByBaseline()
-                        )
-                    }
-
-                    StackedCategoryBar(
-                        positiveCount = month.positiveCount,
-                        neutralCount = month.neutralCount,
-                        negativeCount = month.negativeCount,
-                        height = 8.dp
-                    )
-                }
-
-                if (index < monthlyBreakdown.lastIndex) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = month.monthLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.alignByBaseline()
+                )
+                Text(
+                    text = "$entryLabel • $feelLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.alignByBaseline()
+                )
             }
+
+            StackedCategoryBar(
+                positiveCount = month.positiveCount,
+                neutralCount = month.neutralCount,
+                negativeCount = month.negativeCount,
+                height = 8.dp
+            )
+        }
+
+        if (isLast) {
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                modifier = Modifier.padding(vertical = 12.dp)
+            )
         }
     }
 }
@@ -1279,16 +2302,214 @@ private fun ExportHistoryDialog(
     )
 }
 
+private object HistoryEmotionIconCache {
+    private const val TARGET_ICON_SIZE_PX = 96
+    private val cache = ConcurrentHashMap<Int, ImageBitmap>()
+
+    fun get(resId: Int): ImageBitmap? = cache[resId]
+
+    suspend fun load(resources: Resources, resId: Int): ImageBitmap? {
+        cache[resId]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            cache[resId]?.let { return@withContext it }
+            val decoded = decodeSampledBitmap(resources, resId)
+            if (decoded != null) {
+                cache.putIfAbsent(resId, decoded) ?: decoded
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun decodeSampledBitmap(
+        resources: Resources,
+        resId: Int
+    ): ImageBitmap? {
+        val boundsOptions = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeResource(resources, resId, boundsOptions)
+        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+            return null
+        }
+
+        var sampleSize = 1
+        val halfWidth = boundsOptions.outWidth / 2
+        val halfHeight = boundsOptions.outHeight / 2
+        while (halfWidth / sampleSize >= TARGET_ICON_SIZE_PX && halfHeight / sampleSize >= TARGET_ICON_SIZE_PX) {
+            sampleSize *= 2
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+        }
+        return BitmapFactory.decodeResource(resources, resId, decodeOptions)?.asImageBitmap()
+    }
+}
+
+@Composable
+private fun EmotionIconImage(
+    @DrawableRes iconRes: Int,
+    modifier: Modifier = Modifier
+) {
+    if (LocalInspectionMode.current) {
+        Image(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            modifier = modifier
+        )
+        return
+    }
+
+    val resources = LocalResources.current
+    var bitmap by remember(iconRes) { mutableStateOf(HistoryEmotionIconCache.get(iconRes)) }
+    var fallbackToPainter by remember(iconRes) { mutableStateOf(false) }
+
+    LaunchedEffect(iconRes) {
+        if (bitmap == null) {
+            val loaded = HistoryEmotionIconCache.load(resources, iconRes)
+            if (loaded != null) {
+                bitmap = loaded
+            } else {
+                fallbackToPainter = true
+            }
+        }
+    }
+
+    val currentBitmap = bitmap
+    when {
+        currentBitmap != null -> {
+            Image(
+                bitmap = currentBitmap,
+                contentDescription = null,
+                modifier = modifier
+            )
+        }
+        fallbackToPainter -> {
+            Image(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                modifier = modifier
+            )
+        }
+        else -> {
+            Box(modifier = modifier)
+        }
+    }
+}
+
+@Composable
+private fun HistoryMonthHeaderCard(
+    headerLabel: String,
+    entryCount: Int,
+    isExpanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val countLabel = if (entryCount == 1) "1 entry" else "$entryCount entries"
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "month_header_chevron_rotation"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = headerLabel,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f)
+            )
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "▼",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryMonthCollapseButton(
+    headerLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = "▲",
+                style = MaterialTheme.typography.labelMedium
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Collapse $headerLabel",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "▲",
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
+    }
+}
+
 @Composable
 private fun HistoryEntryCard(
     entry: HistoryEntryItem,
-    onToggleExpand: () -> Unit,
-    modifier: Modifier = Modifier
+    isExpanded: Boolean,
+    onToggleExpand: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    onHeaderHeightMeasured: (Int) -> Unit = {}
 ) {
     val feelCountText = if (entry.emotions.size == 1) {
         "1 feel"
     } else {
         "${entry.emotions.size} feels"
+    }
+    val onHeaderClick = remember(entry.id, onToggleExpand) {
+        { onToggleExpand(entry.id) }
     }
 
     OutlinedCard(
@@ -1299,7 +2520,8 @@ private fun HistoryEntryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
+                    .onSizeChanged { size -> onHeaderHeightMeasured(size.height) }
+                    .clickable(onClick = onHeaderClick)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1320,13 +2542,13 @@ private fun HistoryEntryCard(
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Text(
-                    text = if (entry.isExpanded) "▲" else "▼",
+                    text = if (isExpanded) "▲" else "▼",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            AnimatedVisibility(visible = entry.isExpanded) {
+            AnimatedVisibility(visible = isExpanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider()
                     Column(
@@ -1342,9 +2564,8 @@ private fun HistoryEntryCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Image(
-                                        painter = painterResource(id = emotion.iconRes),
-                                        contentDescription = null,
+                                    EmotionIconImage(
+                                        iconRes = emotion.iconRes,
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -1374,20 +2595,38 @@ private fun HistoryScreenPreview() {
     FeelFileTheme {
         HistoryScreen(
             uiState = HistoryUiState(
-                entries = listOf(
-                    HistoryEntryItem(
-                        id = 1L,
-                        formattedDateTime = "Nov 29, 2026 • 11:20 AM",
-                        emotions = listOfNotNull(
-                            EmotionCatalog.byId("happy"),
-                            EmotionCatalog.byId("calm"),
-                            EmotionCatalog.byId("anxious")
-                        ),
-                        isExpanded = true
+                monthGroups = listOf(
+                    HistoryMonthGroup(
+                        yearMonthKey = "2026-12",
+                        headerLabel = "December - 2026",
+                        entries = listOf(
+                            HistoryEntryItem(
+                                id = 1L,
+                                formattedDateTime = "Wednesday, Dec 2, 2026 • 11:20 AM",
+                                emotions = listOfNotNull(
+                                    EmotionCatalog.byId("happy"),
+                                    EmotionCatalog.byId("calm"),
+                                    EmotionCatalog.byId("anxious")
+                                ),
+                                weekConnector = WeekConnectorPosition.START
+                            ),
+                            HistoryEntryItem(
+                                id = 2L,
+                                formattedDateTime = "Tuesday, Dec 1, 2026 • 8:15 PM",
+                                emotions = listOfNotNull(
+                                    EmotionCatalog.byId("cozy"),
+                                    EmotionCatalog.byId("relieved")
+                                ),
+                                weekConnector = WeekConnectorPosition.END
+                            )
+                        )
                     )
-                )
+                ),
+                expandedMonthKeys = setOf("2026-12"),
+                expandedEntryIds = setOf(1L)
             ),
             onTabSelect = {},
+            onToggleMonthExpand = {},
             onToggleExpand = {},
             onMenuExpandedChange = {},
             onEnterEditMode = {},
@@ -1396,6 +2635,9 @@ private fun HistoryScreenPreview() {
             onDontAskDeleteAgainChange = {},
             onConfirmDeleteEntry = {},
             onDismissDeleteDialog = {},
+            onRequestDeleteMonth = {},
+            onConfirmDeleteMonth = {},
+            onDismissDeleteMonthDialog = {},
             onTrendsUnitSelect = {},
             onTrendsAmountTextChange = {},
             onTrendsAmountStep = {},
@@ -1407,6 +2649,9 @@ private fun HistoryScreenPreview() {
             onExportFileNameChange = {},
             onConfirmExport = {},
             onDismissExportStatus = {},
+            onRequestImport = {},
+            onConfirmImport = {},
+            onDismissImportDialog = {},
             onBackClick = {}
         )
     }

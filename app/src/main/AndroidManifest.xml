@@ -17,6 +17,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.FeelFile"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

@@ -2,6 +2,7 @@ package com.crustyoldhuman.feelfile.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.crustyoldhuman.feelfile.export.ImportedFeelEntry
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.EmotionSortMode
 import com.crustyoldhuman.feelfile.model.FeelEntry
@@ -10,8 +11,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+
+data class ImportEntriesResult(
+    val importedCount: Int,
+    val duplicateCount: Int
+)
 
 class FeelLogRepository private constructor(
     private val dbHelper: FeelLogDatabaseHelper,
@@ -20,6 +28,9 @@ class FeelLogRepository private constructor(
 
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private val entriesMutex = Mutex()
+    private var entriesLoaded = false
+
     private val _entries = MutableStateFlow<List<FeelEntry>>(emptyList())
     val entries: StateFlow<List<FeelEntry>> = _entries.asStateFlow()
 
@@ -27,26 +38,139 @@ class FeelLogRepository private constructor(
     val reminders: StateFlow<List<FeelReminder>> = _reminders.asStateFlow()
 
     suspend fun loadEntries() {
-        val loaded = withContext(Dispatchers.IO) {
-            dbHelper.getAllEntries()
+        entriesMutex.withLock {
+            val loaded = withContext(Dispatchers.IO) {
+                dbHelper.getAllEntries()
+            }
+            _entries.value = loaded
+            entriesLoaded = true
         }
-        _entries.value = loaded
     }
 
     suspend fun saveEntry(emotionIds: List<String>) {
-        val updated = withContext(Dispatchers.IO) {
-            dbHelper.insertEntry(System.currentTimeMillis(), emotionIds)
-            dbHelper.getAllEntries()
+        entriesMutex.withLock {
+            val timestampMillis = System.currentTimeMillis()
+            val savedIds = emotionIds.toList()
+            val insertedId = withContext(Dispatchers.IO) {
+                dbHelper.insertEntry(timestampMillis, savedIds)
+            }
+            if (insertedId == -1L) return@withLock
+
+            if (!entriesLoaded) {
+                _entries.value = withContext(Dispatchers.IO) {
+                    dbHelper.getAllEntries()
+                }
+                entriesLoaded = true
+            } else {
+                val newEntry = FeelEntry(
+                    id = insertedId,
+                    timestampMillis = timestampMillis,
+                    emotionIds = savedIds
+                )
+                val current = _entries.value
+                val insertAt = current.indexOfFirst { existing ->
+                    existing.timestampMillis < newEntry.timestampMillis ||
+                            (existing.timestampMillis == newEntry.timestampMillis && existing.id < newEntry.id)
+                }
+                _entries.value = when (insertAt) {
+                    0 -> buildList(current.size + 1) {
+                        add(newEntry)
+                        addAll(current)
+                    }
+                    -1 -> current + newEntry
+                    else -> buildList(current.size + 1) {
+                        addAll(current.subList(0, insertAt))
+                        add(newEntry)
+                        addAll(current.subList(insertAt, current.size))
+                    }
+                }
+            }
         }
-        _entries.value = updated
     }
 
     suspend fun deleteEntry(id: Long) {
-        val updated = withContext(Dispatchers.IO) {
-            dbHelper.deleteEntry(id)
-            dbHelper.getAllEntries()
+        entriesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                dbHelper.deleteEntry(id)
+            }
+            if (entriesLoaded) {
+                _entries.value = _entries.value.filterNot { it.id == id }
+            }
         }
-        _entries.value = updated
+    }
+
+    suspend fun deleteEntries(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val idSet = ids.toSet()
+        entriesMutex.withLock {
+            withContext(Dispatchers.IO) {
+                dbHelper.deleteEntries(idSet)
+            }
+            if (entriesLoaded) {
+                _entries.value = _entries.value.filterNot { it.id in idSet }
+            }
+        }
+    }
+
+    suspend fun ensureEntriesLoaded(): List<FeelEntry> {
+        return entriesMutex.withLock {
+            if (!entriesLoaded) {
+                _entries.value = withContext(Dispatchers.IO) {
+                    dbHelper.getAllEntries()
+                }
+                entriesLoaded = true
+            }
+            _entries.value
+        }
+    }
+
+    suspend fun importEntries(
+        entries: List<ImportedFeelEntry>,
+        isLegacyMinutePrecision: Boolean
+    ): ImportEntriesResult {
+        if (entries.isEmpty()) {
+            return ImportEntriesResult(importedCount = 0, duplicateCount = 0)
+        }
+        return entriesMutex.withLock {
+            val existingEntries = if (entriesLoaded) {
+                _entries.value
+            } else {
+                withContext(Dispatchers.IO) {
+                    dbHelper.getAllEntries()
+                }.also { loaded ->
+                    _entries.value = loaded
+                    entriesLoaded = true
+                }
+            }
+
+            val (newEntries, duplicateCount) = withContext(Dispatchers.Default) {
+                partitionNewEntries(
+                    existingEntries = existingEntries,
+                    incomingEntries = entries,
+                    isLegacyMinutePrecision = isLegacyMinutePrecision
+                )
+            }
+
+            if (newEntries.isEmpty()) {
+                return@withLock ImportEntriesResult(
+                    importedCount = 0,
+                    duplicateCount = duplicateCount
+                )
+            }
+
+            val rowsToInsert = newEntries.map { it.timestampMillis to it.emotionIds }
+            val (insertedCount, reloadedEntries) = withContext(Dispatchers.IO) {
+                val inserted = dbHelper.insertEntries(rowsToInsert)
+                inserted to dbHelper.getAllEntries()
+            }
+            _entries.value = reloadedEntries
+            entriesLoaded = true
+
+            ImportEntriesResult(
+                importedCount = insertedCount,
+                duplicateCount = duplicateCount
+            )
+        }
     }
 
     fun shouldSkipDeleteConfirmation(): Boolean {
@@ -157,6 +281,47 @@ class FeelLogRepository private constructor(
         private const val KEY_COLLAPSED_EMOTION_CATEGORIES = "collapsed_emotion_categories"
         private const val KEY_EMOTION_SORT_MODE = "emotion_sort_mode"
         private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
+        private const val MILLIS_PER_MINUTE = 60_000L
+
+        internal fun partitionNewEntries(
+            existingEntries: List<FeelEntry>,
+            incomingEntries: List<ImportedFeelEntry>,
+            isLegacyMinutePrecision: Boolean
+        ): Pair<List<ImportedFeelEntry>, Int> {
+            val existingExactKeys = HashSet<Pair<Long, List<String>>>(existingEntries.size * 2)
+            val existingMinuteKeys = HashSet<Pair<Long, List<String>>>(existingEntries.size * 2)
+
+            existingEntries.forEach { entry ->
+                val canonicalIds = entry.emotionIds.sorted()
+                existingExactKeys.add(entry.timestampMillis to canonicalIds)
+                existingMinuteKeys.add((entry.timestampMillis / MILLIS_PER_MINUTE) to canonicalIds)
+            }
+
+            val accepted = ArrayList<ImportedFeelEntry>()
+            var duplicates = 0
+
+            incomingEntries.forEach { candidate ->
+                val canonicalIds = candidate.emotionIds.sorted()
+                val minuteBucket = candidate.timestampMillis / MILLIS_PER_MINUTE
+                val minuteFlooredMillis = minuteBucket * MILLIS_PER_MINUTE
+
+                val isDuplicate = if (isLegacyMinutePrecision) {
+                    (minuteBucket to canonicalIds) in existingMinuteKeys
+                } else {
+                    (candidate.timestampMillis to canonicalIds) in existingExactKeys ||
+                            (minuteFlooredMillis to canonicalIds) in existingExactKeys
+                }
+
+                if (isDuplicate) {
+                    duplicates++
+                } else {
+                    existingExactKeys.add(candidate.timestampMillis to canonicalIds)
+                    existingMinuteKeys.add(minuteBucket to canonicalIds)
+                    accepted.add(candidate)
+                }
+            }
+            return accepted to duplicates
+        }
 
         @Volatile
         private var instance: FeelLogRepository? = null

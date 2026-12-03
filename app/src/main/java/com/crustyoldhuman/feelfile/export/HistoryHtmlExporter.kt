@@ -4,6 +4,8 @@ import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.FeelEntry
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -20,6 +22,10 @@ enum class ExportRangeUnit(
 }
 
 object HistoryHtmlExporter {
+
+    internal const val BACKUP_SCRIPT_ID = "feelfile-backup"
+    internal const val BACKUP_SCHEMA_VERSION = 1
+    internal const val BACKUP_APP_NAME = "FeelFile"
 
     private const val FILE_DATE_PATTERN = "yyyy-MM-dd"
     private const val ENTRY_DATE_TIME_PATTERN = "MMM d, yyyy • h:mm a"
@@ -350,6 +356,13 @@ object HistoryHtmlExporter {
             }
             appendLine("    </section>")
             appendLine("  </main>")
+            val backupJson = buildBackupJson(
+                resolvedEntries = resolvedEntries,
+                exportedAtMillis = now.toInstant().toEpochMilli()
+            )
+            appendLine("  <script type=\"application/json\" id=\"$BACKUP_SCRIPT_ID\">")
+            appendLine(backupJson)
+            appendLine("  </script>")
             appendLine("</body>")
             appendLine("</html>")
         }
@@ -374,6 +387,31 @@ object HistoryHtmlExporter {
             EmotionCategory.NEUTRAL -> "bar-neutral"
             EmotionCategory.NEGATIVE -> "bar-negative"
         }
+    }
+
+    private fun buildBackupJson(
+        resolvedEntries: List<Triple<FeelEntry, ZonedDateTime, List<Emotion>>>,
+        exportedAtMillis: Long
+    ): String {
+        val entriesArray = JSONArray()
+        resolvedEntries.forEach { (entry, _, emotions) ->
+            if (emotions.isEmpty()) return@forEach
+            val idsArray = JSONArray()
+            emotions.forEach { emotion -> idsArray.put(emotion.id) }
+            val entryObj = JSONObject().apply {
+                put("timestampMillis", entry.timestampMillis)
+                put("emotionIds", idsArray)
+            }
+            entriesArray.put(entryObj)
+        }
+
+        val root = JSONObject().apply {
+            put("app", BACKUP_APP_NAME)
+            put("schemaVersion", BACKUP_SCHEMA_VERSION)
+            put("exportedAtMillis", exportedAtMillis)
+            put("entries", entriesArray)
+        }
+        return root.toString().replace("</", "<\\/")
     }
 
     private fun escapeHtml(text: String): String {

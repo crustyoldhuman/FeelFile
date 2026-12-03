@@ -9,11 +9,25 @@ enum class HistoryTab(val label: String) {
     TRENDS("Trends")
 }
 
+enum class WeekConnectorPosition {
+    STANDALONE,
+    START,
+    MIDDLE,
+    END
+}
+
 data class HistoryEntryItem(
     val id: Long,
     val formattedDateTime: String,
     val emotions: List<Emotion>,
-    val isExpanded: Boolean
+    val weekConnector: WeekConnectorPosition = WeekConnectorPosition.STANDALONE,
+    val weekProgress: Float = 0f
+)
+
+data class HistoryMonthGroup(
+    val yearMonthKey: String,
+    val headerLabel: String,
+    val entries: List<HistoryEntryItem>
 )
 
 data class CategoryTrendStat(
@@ -52,12 +66,24 @@ data class HistoryTrendsData(
     val monthlyBreakdown: List<MonthlyTrendItem>
 )
 
+data class HistoryImportPreview(
+    val totalFound: Int,
+    val newEntriesCount: Int,
+    val duplicateCount: Int,
+    val skippedEntryCount: Int,
+    val dateSpan: String,
+    val isLegacyFormat: Boolean
+)
+
 data class HistoryUiState(
     val selectedTab: HistoryTab = HistoryTab.ENTRIES,
-    val entries: List<HistoryEntryItem> = emptyList(),
+    val monthGroups: List<HistoryMonthGroup> = emptyList(),
+    val expandedMonthKeys: Set<String> = emptySet(),
+    val expandedEntryIds: Set<Long> = emptySet(),
     val isMenuExpanded: Boolean = false,
     val isEditMode: Boolean = false,
     val pendingDeleteEntry: HistoryEntryItem? = null,
+    val pendingDeleteMonth: HistoryMonthGroup? = null,
     val dontAskDeleteAgainChecked: Boolean = false,
     val trendsUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
     val trendsAmountText: String = "1",
@@ -70,5 +96,8 @@ data class HistoryUiState(
     val exportErrorMessage: String? = null,
     val isExporting: Boolean = false,
     val pendingExportFileName: String? = null,
+    val pendingImportPicker: Boolean = false,
+    val isImporting: Boolean = false,
+    val pendingImportPreview: HistoryImportPreview? = null,
     val exportStatusMessage: String? = null
 )

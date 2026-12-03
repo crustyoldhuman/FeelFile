@@ -287,13 +287,15 @@ private val RandomizedDarkOrbs = DarkOrbs.withLaunchRandomization()
 
 @Stable
 class SwirlPauseController {
-    private val _isPaused = mutableStateOf(false)
+    private val activePauseTokens = mutableStateOf<Set<Any>>(emptySet())
     val isPaused: Boolean
-        get() = _isPaused.value
+        get() = activePauseTokens.value.isNotEmpty()
 
-    fun setPaused(paused: Boolean) {
-        if (_isPaused.value != paused) {
-            _isPaused.value = paused
+    fun setPaused(token: Any, paused: Boolean) {
+        val current = activePauseTokens.value
+        val updated = if (paused) current + token else current - token
+        if (updated != current) {
+            activePauseTokens.value = updated
         }
     }
 }

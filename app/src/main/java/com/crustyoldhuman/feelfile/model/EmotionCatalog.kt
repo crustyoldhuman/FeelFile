@@ -192,7 +192,14 @@ object EmotionCatalog {
 
     private val emotionsById: Map<String, Emotion> = allEmotions.associateBy { it.id }
 
+    private val emotionsByNormalizedLabel: Map<String, Emotion> = allEmotions.associateBy {
+        it.label.trim().lowercase(Locale.ROOT)
+    }
+
     fun byId(id: String): Emotion? = emotionsById[id]
+
+    fun byLabel(label: String): Emotion? =
+        emotionsByNormalizedLabel[label.trim().lowercase(Locale.ROOT)]
 
     fun sectionsByCategory(sortMode: EmotionSortMode): Map<EmotionCategory, List<List<Emotion>>> {
         return when (sortMode) {

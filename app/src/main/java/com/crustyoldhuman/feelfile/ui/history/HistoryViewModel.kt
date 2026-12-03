@@ -6,15 +6,23 @@ import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.export.HistoryHtmlExporter
+import com.crustyoldhuman.feelfile.export.HistoryHtmlImporter
+import com.crustyoldhuman.feelfile.export.HtmlImportFormat
+import com.crustyoldhuman.feelfile.export.HtmlImportParseResult
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.FeelEntry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -24,6 +32,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.round
 
@@ -36,6 +45,7 @@ class HistoryViewModel(
         val isMenuExpanded: Boolean = false,
         val isEditMode: Boolean = false,
         val pendingDeleteEntryId: Long? = null,
+        val pendingDeleteMonthKey: String? = null,
         val dontAskDeleteAgainChecked: Boolean = false,
         val trendsUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
         val trendsAmountText: String = "1",
@@ -47,51 +57,140 @@ class HistoryViewModel(
         val exportErrorMessage: String? = null,
         val isExporting: Boolean = false,
         val pendingExportFileName: String? = null,
+        val pendingImportPicker: Boolean = false,
+        val isImporting: Boolean = false,
+        val pendingImportPreview: HistoryImportPreview? = null,
         val exportStatusMessage: String? = null
     )
 
+    private data class TrendsQuery(
+        val isActive: Boolean,
+        val unit: ExportRangeUnit,
+        val amountText: String
+    )
+
+    private val expandedMonthKeys = MutableStateFlow(setOf(YearMonth.now().toString()))
     private val expandedEntryIds = MutableStateFlow<Set<Long>>(emptySet())
     private val uiControls = MutableStateFlow(HistoryUiControls())
     private var stagedExportHtml: String? = null
+    private var stagedImportResult: HtmlImportParseResult.Success? = null
     private var skipDeleteConfirmation: Boolean = repository.shouldSkipDeleteConfirmation()
 
-    val uiState: StateFlow<HistoryUiState> = combine(
-        repository.entries,
-        expandedEntryIds,
-        uiControls
-    ) { entries, expandedIds, controls ->
-        val items = entries.map { entry ->
-            HistoryEntryItem(
-                id = entry.id,
-                formattedDateTime = formatTimestamp(entry.timestampMillis),
-                emotions = entry.emotionIds.mapNotNull(EmotionCatalog::byId),
-                isExpanded = entry.id in expandedIds
+    private val monthGroupsFlow: Flow<List<HistoryMonthGroup>> = repository.entries
+        .map { entries ->
+            if (entries.isEmpty()) return@map emptyList()
+            val zoneId = ZoneId.systemDefault()
+            val locale = Locale.getDefault()
+            val entryFormatter = DateTimeFormatter.ofPattern(DATE_TIME_PATTERN, locale)
+            val monthHeaderFormatter = DateTimeFormatter.ofPattern(MONTH_GROUP_HEADER_PATTERN, locale)
+            val weekFields = WeekFields.of(locale)
+
+            val grouped = linkedMapOf<YearMonth, MutableList<Pair<FeelEntry, ZonedDateTime>>>()
+            entries.forEach { entry ->
+                val zonedTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
+                val yearMonth = YearMonth.from(zonedTime)
+                grouped.getOrPut(yearMonth) { mutableListOf() }.add(entry to zonedTime)
+            }
+
+            grouped.map { (yearMonth, monthEntries) ->
+                val minWeekOfMonth = yearMonth.atDay(1).get(weekFields.weekOfMonth())
+                val maxWeekOfMonth = yearMonth.atEndOfMonth().get(weekFields.weekOfMonth())
+                val weekSpan = (maxWeekOfMonth - minWeekOfMonth).coerceAtLeast(1)
+
+                val weekKeys = IntArray(monthEntries.size) { index ->
+                    val zonedTime = monthEntries[index].second
+                    zonedTime.get(weekFields.weekBasedYear()) * 100 +
+                            zonedTime.get(weekFields.weekOfWeekBasedYear())
+                }
+                val items = monthEntries.mapIndexed { index, (entry, zonedTime) ->
+                    val prevSameWeek = index > 0 && weekKeys[index - 1] == weekKeys[index]
+                    val nextSameWeek = index < monthEntries.lastIndex && weekKeys[index + 1] == weekKeys[index]
+                    val connector = when {
+                        prevSameWeek && nextSameWeek -> WeekConnectorPosition.MIDDLE
+                        !prevSameWeek && nextSameWeek -> WeekConnectorPosition.START
+                        prevSameWeek && !nextSameWeek -> WeekConnectorPosition.END
+                        else -> WeekConnectorPosition.STANDALONE
+                    }
+                    val weekOfMonth = zonedTime.get(weekFields.weekOfMonth())
+                    val weekProgress = ((weekOfMonth - minWeekOfMonth).toFloat() / weekSpan.toFloat())
+                        .coerceIn(0f, 1f)
+                    HistoryEntryItem(
+                        id = entry.id,
+                        formattedDateTime = entryFormatter.format(zonedTime),
+                        emotions = entry.emotionIds.mapNotNull(EmotionCatalog::byId),
+                        weekConnector = connector,
+                        weekProgress = weekProgress
+                    )
+                }
+                HistoryMonthGroup(
+                    yearMonthKey = yearMonth.toString(),
+                    headerLabel = monthHeaderFormatter.format(yearMonth.atDay(1)),
+                    entries = items
+                )
+            }
+        }
+        .flowOn(Dispatchers.Default)
+
+    private val trendsQuery: Flow<TrendsQuery> = uiControls
+        .map { controls ->
+            TrendsQuery(
+                isActive = controls.selectedTab == HistoryTab.TRENDS,
+                unit = controls.trendsUnit,
+                amountText = controls.trendsAmountText
             )
         }
-        val pendingDeleteEntry = controls.pendingDeleteEntryId?.let { targetId ->
-            items.firstOrNull { it.id == targetId }
-        }
-        val trendsData = if (controls.selectedTab == HistoryTab.TRENDS) {
-            val validationError = validateAmountText(controls.trendsAmountText, controls.trendsUnit)
-            val parsedAmount = controls.trendsAmountText.toIntOrNull()
-            if (validationError == null && parsedAmount != null) {
-                buildTrendsData(
-                    allEntries = entries,
-                    amount = parsedAmount,
-                    unit = controls.trendsUnit
-                )
-            } else {
+        .distinctUntilChanged()
+
+    private val trendsDataFlow: Flow<HistoryTrendsData?> = combine(
+        repository.entries,
+        trendsQuery
+    ) { entries, query ->
+        entries to query
+    }
+        .conflate()
+        .map { (entries, query) ->
+            if (!query.isActive) {
                 null
+            } else {
+                val validationError = validateAmountText(query.amountText, query.unit)
+                val parsedAmount = query.amountText.toIntOrNull()
+                if (validationError == null && parsedAmount != null) {
+                    buildTrendsData(
+                        allEntries = entries,
+                        amount = parsedAmount,
+                        unit = query.unit
+                    )
+                } else {
+                    null
+                }
             }
-        } else {
-            null
+        }
+        .flowOn(Dispatchers.Default)
+
+    val uiState: StateFlow<HistoryUiState> = combine(
+        monthGroupsFlow,
+        expandedMonthKeys,
+        expandedEntryIds,
+        trendsDataFlow,
+        uiControls
+    ) { monthGroups, expandedMonths, expandedIds, trendsData, controls ->
+        val pendingDeleteEntry = controls.pendingDeleteEntryId?.let { targetId ->
+            monthGroups.firstNotNullOfOrNull { group ->
+                group.entries.firstOrNull { it.id == targetId }
+            }
+        }
+        val pendingDeleteMonth = controls.pendingDeleteMonthKey?.let { targetMonthKey ->
+            monthGroups.firstOrNull { it.yearMonthKey == targetMonthKey }
         }
         HistoryUiState(
             selectedTab = controls.selectedTab,
-            entries = items,
+            monthGroups = monthGroups,
+            expandedMonthKeys = expandedMonths,
+            expandedEntryIds = expandedIds,
             isMenuExpanded = controls.isMenuExpanded,
             isEditMode = controls.isEditMode,
             pendingDeleteEntry = pendingDeleteEntry,
+            pendingDeleteMonth = pendingDeleteMonth,
             dontAskDeleteAgainChecked = controls.dontAskDeleteAgainChecked,
             trendsUnit = controls.trendsUnit,
             trendsAmountText = controls.trendsAmountText,
@@ -104,6 +203,9 @@ class HistoryViewModel(
             exportErrorMessage = controls.exportErrorMessage,
             isExporting = controls.isExporting,
             pendingExportFileName = controls.pendingExportFileName,
+            pendingImportPicker = controls.pendingImportPicker,
+            isImporting = controls.isImporting,
+            pendingImportPreview = controls.pendingImportPreview,
             exportStatusMessage = controls.exportStatusMessage
         )
     }.stateIn(
@@ -115,6 +217,17 @@ class HistoryViewModel(
     init {
         viewModelScope.launch {
             repository.loadEntries()
+        }
+    }
+
+    fun resetExpandedState() {
+        expandedMonthKeys.value = setOf(YearMonth.now().toString())
+        expandedEntryIds.value = emptySet()
+    }
+
+    fun onToggleMonthExpand(yearMonthKey: String) {
+        expandedMonthKeys.update { current ->
+            if (yearMonthKey in current) current - yearMonthKey else current + yearMonthKey
         }
     }
 
@@ -143,6 +256,7 @@ class HistoryViewModel(
                     selectedTab = tab,
                     isEditMode = false,
                     pendingDeleteEntryId = null,
+                    pendingDeleteMonthKey = null,
                     dontAskDeleteAgainChecked = false,
                     trendsAmountText = sanitizedAmount.toString(),
                     trendsErrorMessage = null
@@ -210,6 +324,7 @@ class HistoryViewModel(
             it.copy(
                 isEditMode = false,
                 pendingDeleteEntryId = null,
+                pendingDeleteMonthKey = null,
                 dontAskDeleteAgainChecked = false
             )
         }
@@ -222,6 +337,7 @@ class HistoryViewModel(
             uiControls.update {
                 it.copy(
                     pendingDeleteEntryId = entryId,
+                    pendingDeleteMonthKey = null,
                     dontAskDeleteAgainChecked = false
                 )
             }
@@ -261,6 +377,41 @@ class HistoryViewModel(
         expandedEntryIds.update { it - entryId }
         viewModelScope.launch {
             repository.deleteEntry(entryId)
+        }
+    }
+
+    fun onRequestDeleteMonth(yearMonthKey: String) {
+        uiControls.update {
+            it.copy(
+                pendingDeleteEntryId = null,
+                pendingDeleteMonthKey = yearMonthKey,
+                dontAskDeleteAgainChecked = false
+            )
+        }
+    }
+
+    fun onDismissDeleteMonthDialog() {
+        uiControls.update { it.copy(pendingDeleteMonthKey = null) }
+    }
+
+    fun onConfirmDeleteMonth() {
+        val targetMonthKey = uiControls.value.pendingDeleteMonthKey ?: return
+        uiControls.update { it.copy(pendingDeleteMonthKey = null) }
+
+        val targetYearMonth = runCatching { YearMonth.parse(targetMonthKey) }.getOrNull() ?: return
+        val zoneId = ZoneId.systemDefault()
+        val idsToDelete = repository.entries.value
+            .filter { entry ->
+                YearMonth.from(Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)) == targetYearMonth
+            }
+            .mapTo(HashSet()) { it.id }
+
+        expandedMonthKeys.update { it - targetMonthKey }
+        if (idsToDelete.isNotEmpty()) {
+            expandedEntryIds.update { it - idsToDelete }
+            viewModelScope.launch {
+                repository.deleteEntries(idsToDelete)
+            }
         }
     }
 
@@ -446,6 +597,158 @@ class HistoryViewModel(
         uiControls.update { it.copy(exportStatusMessage = null) }
     }
 
+    fun onRequestImport() {
+        if (uiControls.value.isImporting) return
+        uiControls.update {
+            it.copy(
+                isMenuExpanded = false,
+                isEditMode = false,
+                pendingDeleteEntryId = null,
+                pendingDeleteMonthKey = null,
+                dontAskDeleteAgainChecked = false,
+                exportStatusMessage = null,
+                pendingImportPicker = true
+            )
+        }
+    }
+
+    fun onImportPickerLaunched() {
+        uiControls.update { it.copy(pendingImportPicker = false) }
+    }
+
+    fun onImportCancelled() {
+        uiControls.update { it.copy(isImporting = false) }
+    }
+
+    fun onImportReadFailed(message: String = "Unable to read the selected HTML file.") {
+        stagedImportResult = null
+        uiControls.update {
+            it.copy(
+                isImporting = false,
+                pendingImportPreview = null,
+                exportStatusMessage = message
+            )
+        }
+    }
+
+    fun onImportHtmlLoaded(html: String) {
+        if (uiControls.value.isImporting) return
+        uiControls.update {
+            it.copy(
+                isImporting = true,
+                exportStatusMessage = null
+            )
+        }
+
+        viewModelScope.launch {
+            val parseResult = withContext(Dispatchers.Default) {
+                HistoryHtmlImporter.parse(html)
+            }
+            when (parseResult) {
+                is HtmlImportParseResult.Error -> {
+                    stagedImportResult = null
+                    uiControls.update {
+                        it.copy(
+                            isImporting = false,
+                            pendingImportPreview = null,
+                            exportStatusMessage = parseResult.message
+                        )
+                    }
+                }
+                is HtmlImportParseResult.Success -> {
+                    val existingEntries = repository.ensureEntriesLoaded()
+                    val preview = withContext(Dispatchers.Default) {
+                        val isLegacy = parseResult.format == HtmlImportFormat.LEGACY_HTML
+                        val (newEntries, duplicateCount) = FeelLogRepository.partitionNewEntries(
+                            existingEntries = existingEntries,
+                            incomingEntries = parseResult.entries,
+                            isLegacyMinutePrecision = isLegacy
+                        )
+                        val zoneId = ZoneId.systemDefault()
+                        val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, Locale.getDefault())
+                        val oldestMillis = parseResult.entries.minOf { it.timestampMillis }
+                        val newestMillis = parseResult.entries.maxOf { it.timestampMillis }
+                        val oldestText = spanFormatter.format(Instant.ofEpochMilli(oldestMillis).atZone(zoneId))
+                        val newestText = spanFormatter.format(Instant.ofEpochMilli(newestMillis).atZone(zoneId))
+                        val dateSpan = if (oldestText == newestText) oldestText else "$oldestText – $newestText"
+
+                        HistoryImportPreview(
+                            totalFound = parseResult.entries.size,
+                            newEntriesCount = newEntries.size,
+                            duplicateCount = duplicateCount,
+                            skippedEntryCount = parseResult.skippedEntryCount,
+                            dateSpan = dateSpan,
+                            isLegacyFormat = isLegacy
+                        )
+                    }
+                    stagedImportResult = parseResult
+                    uiControls.update {
+                        it.copy(
+                            isImporting = false,
+                            pendingImportPreview = preview
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun onDismissImportDialog() {
+        if (uiControls.value.isImporting) return
+        stagedImportResult = null
+        uiControls.update { it.copy(pendingImportPreview = null) }
+    }
+
+    fun onConfirmImport() {
+        if (uiControls.value.isImporting) return
+        val staged = stagedImportResult ?: return
+
+        uiControls.update { it.copy(isImporting = true) }
+
+        viewModelScope.launch {
+            val result = repository.importEntries(
+                entries = staged.entries,
+                isLegacyMinutePrecision = staged.format == HtmlImportFormat.LEGACY_HTML
+            )
+            stagedImportResult = null
+
+            if (result.importedCount > 0) {
+                val newestTimestamp = staged.entries.maxOfOrNull { it.timestampMillis }
+                if (newestTimestamp != null) {
+                    val newestMonthKey = YearMonth.from(
+                        Instant.ofEpochMilli(newestTimestamp).atZone(ZoneId.systemDefault())
+                    ).toString()
+                    expandedMonthKeys.update { it + newestMonthKey }
+                }
+            }
+
+            val statusMessage = when {
+                result.importedCount > 0 && result.duplicateCount > 0 -> {
+                    val importedWord = if (result.importedCount == 1) "entry" else "entries"
+                    val duplicateWord = if (result.duplicateCount == 1) "duplicate" else "duplicates"
+                    "Imported ${result.importedCount} $importedWord (${result.duplicateCount} $duplicateWord skipped)."
+                }
+                result.importedCount > 0 -> {
+                    val importedWord = if (result.importedCount == 1) "entry" else "entries"
+                    "Imported ${result.importedCount} $importedWord."
+                }
+                result.duplicateCount > 0 -> {
+                    val entryVerb = if (result.duplicateCount == 1) "entry is" else "entries are"
+                    "All ${result.duplicateCount} $entryVerb already in your FeelFile."
+                }
+                else -> "No entries were imported."
+            }
+
+            uiControls.update {
+                it.copy(
+                    isImporting = false,
+                    pendingImportPreview = null,
+                    exportStatusMessage = statusMessage
+                )
+            }
+        }
+    }
+
     private fun validateAmountText(text: String, unit: ExportRangeUnit): String? {
         if (text.isBlank()) return "Enter a number."
         val parsed = text.toIntOrNull() ?: return "Enter a valid number."
@@ -496,9 +799,6 @@ class HistoryViewModel(
 
         val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
         val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
-        val catalogOrder = EmotionCatalog.allEmotions
-            .mapIndexed { index, emotion -> emotion.id to index }
-            .toMap()
 
         val resolvedEntries = filtered.map { entry ->
             val zonedTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
@@ -544,7 +844,7 @@ class HistoryViewModel(
         val sortedEmotionEntries = emotionCounts.entries.sortedWith(
             compareBy(
                 { -it.value },
-                { catalogOrder[it.key.id] ?: Int.MAX_VALUE }
+                { CATALOG_ORDER[it.key.id] ?: Int.MAX_VALUE }
             )
         )
         val maxFrequency = sortedEmotionEntries.firstOrNull()?.value?.coerceAtLeast(1) ?: 1
@@ -622,21 +922,17 @@ class HistoryViewModel(
         }
     }
 
-    private fun formatTimestamp(timestampMillis: Long): String {
-        val localDateTime = Instant.ofEpochMilli(timestampMillis)
-            .atZone(ZoneId.systemDefault())
-            .toLocalDateTime()
-        val formatter = DateTimeFormatter.ofPattern(DATE_TIME_PATTERN, Locale.getDefault())
-        return formatter.format(localDateTime)
-    }
-
     companion object {
-        private const val DATE_TIME_PATTERN = "MMM d, yyyy • h:mm a"
+        private const val DATE_TIME_PATTERN = "EEEE, MMM d, yyyy • h:mm a"
         private const val SPAN_DATE_PATTERN = "MMM d, yyyy"
         private const val MONTH_HEADER_PATTERN = "MMMM yyyy"
+        private const val MONTH_GROUP_HEADER_PATTERN = "MMMM - yyyy"
         const val MAX_EXPORT_WEEKS = 4
         const val MAX_EXPORT_MONTHS = 9999
         private const val MAX_MONTH_DIGITS = 4
+        private val CATALOG_ORDER: Map<String, Int> = EmotionCatalog.allEmotions
+            .mapIndexed { index, emotion -> emotion.id to index }
+            .toMap()
 
         fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {

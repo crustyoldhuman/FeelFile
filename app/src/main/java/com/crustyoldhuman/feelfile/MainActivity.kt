@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,6 +59,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val importHistoryLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) {
+            historyViewModel.onImportCancelled()
+        } else {
+            readHtmlImport(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -82,7 +93,7 @@ class MainActivity : ComponentActivity() {
 
         refreshReminderPermissions()
         if (savedInstanceState == null) {
-            handleLaunchIntent(intent)
+            handleLaunchIntent(intent, fromNewIntent = false)
         }
 
         setContent {
@@ -105,6 +116,12 @@ class MainActivity : ComponentActivity() {
                     exportHistoryLauncher.launch(fileName)
                 }
 
+                LaunchedEffect(historyUiState.pendingImportPicker) {
+                    if (!historyUiState.pendingImportPicker) return@LaunchedEffect
+                    historyViewModel.onImportPickerLaunched()
+                    importHistoryLauncher.launch(arrayOf("text/html", "application/xhtml+xml"))
+                }
+
                 BackHandler(enabled = homeUiState.activeDestination != HomeDestination.HOME) {
                     if (homeUiState.activeDestination == HomeDestination.HISTORY) {
                         historyViewModel.onFinishEditing()
@@ -119,7 +136,10 @@ class MainActivity : ComponentActivity() {
                     onOpenEmojiLicenseClick = ::openEmojiLicense,
                     onDismissLicenseDialog = homeViewModel::onDismissLicenseDialog,
                     onFileFeelsClick = homeViewModel::onFileFeelsClicked,
-                    onViewHistoryClick = homeViewModel::onViewHistoryClicked,
+                    onViewHistoryClick = {
+                        historyViewModel.resetExpandedState()
+                        homeViewModel.onViewHistoryClicked()
+                    },
                     onSetRemindersClick = {
                         refreshReminderPermissions()
                         homeViewModel.onSetRemindersClicked()
@@ -140,6 +160,7 @@ class MainActivity : ComponentActivity() {
                         HistoryScreen(
                             uiState = historyUiState,
                             onTabSelect = historyViewModel::onTabSelected,
+                            onToggleMonthExpand = historyViewModel::onToggleMonthExpand,
                             onToggleExpand = historyViewModel::onToggleExpand,
                             onMenuExpandedChange = historyViewModel::onMenuExpandedChanged,
                             onEnterEditMode = historyViewModel::onEnterEditMode,
@@ -148,6 +169,9 @@ class MainActivity : ComponentActivity() {
                             onDontAskDeleteAgainChange = historyViewModel::onDontAskDeleteAgainChanged,
                             onConfirmDeleteEntry = historyViewModel::onConfirmDeleteEntry,
                             onDismissDeleteDialog = historyViewModel::onDismissDeleteDialog,
+                            onRequestDeleteMonth = historyViewModel::onRequestDeleteMonth,
+                            onConfirmDeleteMonth = historyViewModel::onConfirmDeleteMonth,
+                            onDismissDeleteMonthDialog = historyViewModel::onDismissDeleteMonthDialog,
                             onTrendsUnitSelect = historyViewModel::onTrendsUnitSelected,
                             onTrendsAmountTextChange = historyViewModel::onTrendsAmountTextChanged,
                             onTrendsAmountStep = historyViewModel::onTrendsAmountStepped,
@@ -159,6 +183,9 @@ class MainActivity : ComponentActivity() {
                             onExportFileNameChange = historyViewModel::onExportFileNameChanged,
                             onConfirmExport = historyViewModel::onConfirmExport,
                             onDismissExportStatus = historyViewModel::onDismissExportStatus,
+                            onRequestImport = historyViewModel::onRequestImport,
+                            onConfirmImport = historyViewModel::onConfirmImport,
+                            onDismissImportDialog = historyViewModel::onDismissImportDialog,
                             onBackClick = {
                                 historyViewModel.onFinishEditing()
                                 homeViewModel.onNavigateHome()
@@ -196,7 +223,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleLaunchIntent(intent)
+        handleLaunchIntent(intent, fromNewIntent = true)
     }
 
     override fun onResume() {
@@ -206,17 +233,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleLaunchIntent(intent: Intent?) {
+    private fun handleLaunchIntent(intent: Intent?, fromNewIntent: Boolean) {
         if (intent == null) return
         val launchedFromHistory =
             (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (!launchedFromHistory &&
-            intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS, false)
-        ) {
+        if (launchedFromHistory) return
+
+        if (intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS, false)) {
             intent.removeExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS)
-            historyViewModel.onFinishEditing()
+            resetHistoryTransientUiState()
             homeViewModel.onFileFeelsClicked()
+            return
         }
+
+        val isLauncherIntent =
+            intent.action == Intent.ACTION_MAIN &&
+                    intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+        if (fromNewIntent && isLauncherIntent) {
+            resetHistoryTransientUiState()
+            homeViewModel.onResetToHome()
+        }
+    }
+
+    private fun resetHistoryTransientUiState() {
+        historyViewModel.onFinishEditing()
+        historyViewModel.onMenuExpandedChanged(false)
+        historyViewModel.onDismissDeleteDialog()
+        historyViewModel.onDismissDeleteMonthDialog()
+        historyViewModel.onDismissExportDialog()
+        historyViewModel.onDismissImportDialog()
     }
 
     private fun refreshReminderPermissions() {
@@ -280,5 +325,43 @@ class MainActivity : ComponentActivity() {
             }
             historyViewModel.onExportCompleted(success)
         }
+    }
+
+    private fun readHtmlImport(uri: Uri) {
+        lifecycleScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = contentResolver.openInputStream(uri)
+                        ?: error("Unable to open selected file.")
+                    stream.use { input ->
+                        val buffer = ByteArray(8_192)
+                        val output = ByteArrayOutputStream()
+                        var totalBytes = 0
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            totalBytes += read
+                            if (totalBytes > MAX_IMPORT_FILE_BYTES) {
+                                error("Selected HTML file is too large to import.")
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                        output.toString(Charsets.UTF_8.name())
+                    }
+                }
+            }
+            readResult.fold(
+                onSuccess = { html -> historyViewModel.onImportHtmlLoaded(html) },
+                onFailure = { error ->
+                    historyViewModel.onImportReadFailed(
+                        error.message ?: "Unable to read the selected HTML file."
+                    )
+                }
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024
     }
 }

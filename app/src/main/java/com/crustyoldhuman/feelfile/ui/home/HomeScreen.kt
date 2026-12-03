@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.crustyoldhuman.feelfile.R
+import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
 import kotlin.random.Random
 import kotlinx.coroutines.isActive
@@ -190,6 +192,11 @@ private fun HomeContent(
     val context = LocalContext.current
     val isPaused = LocalSwirlPauseController.current?.isPaused == true
     val hueProgress = remember { mutableFloatStateOf(0f) }
+    val entranceState = rememberStaggeredRiseEntrance(
+        maxStaggerIndex = 2,
+        staggerStepMs = 70f,
+        itemDurationMs = 340f
+    )
 
     LaunchedEffect(context, isPaused) {
         if (isPaused) return@LaunchedEffect
@@ -245,7 +252,8 @@ private fun HomeContent(
                 darkTheme = darkTheme,
                 hueOffsetDegrees = 0f,
                 progressProvider = { hueProgress.floatValue },
-                onClick = onFileFeelsClick
+                onClick = onFileFeelsClick,
+                modifier = Modifier.staggeredRiseEntrance(entranceState, 0)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -256,7 +264,8 @@ private fun HomeContent(
                 darkTheme = darkTheme,
                 hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES,
                 progressProvider = { hueProgress.floatValue },
-                onClick = onViewHistoryClick
+                onClick = onViewHistoryClick,
+                modifier = Modifier.staggeredRiseEntrance(entranceState, 1)
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -267,7 +276,8 @@ private fun HomeContent(
                 darkTheme = darkTheme,
                 hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES * 2f,
                 progressProvider = { hueProgress.floatValue },
-                onClick = onSetRemindersClick
+                onClick = onSetRemindersClick,
+                modifier = Modifier.staggeredRiseEntrance(entranceState, 2)
             )
         }
 

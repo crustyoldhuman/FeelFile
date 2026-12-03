@@ -15,7 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +30,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Path
@@ -40,8 +45,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileCardDefaults
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.time.DayOfWeek
 
 @Composable
@@ -60,6 +69,32 @@ fun RemindersScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val listState = rememberLazyListState()
+    val swirlPauseController = LocalSwirlPauseController.current
+    val scrollPauseToken = remember { Any() }
+    val entranceState = rememberStaggeredRiseEntrance(
+        maxStaggerIndex = 8,
+        staggerStepMs = 42f,
+        itemDurationMs = 330f
+    )
+    val firstAnimatedIndex = remember { listState.firstVisibleItemIndex }
+
+    LaunchedEffect(swirlPauseController, listState) {
+        if (swirlPauseController != null) {
+            snapshotFlow { listState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { paused ->
+                    swirlPauseController.setPaused(scrollPauseToken, paused)
+                }
+        }
+    }
+
+    DisposableEffect(swirlPauseController) {
+        onDispose {
+            swirlPauseController?.setPaused(scrollPauseToken, false)
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -83,26 +118,42 @@ fun RemindersScreen(
         HorizontalDivider()
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!uiState.hasNotificationPermission) {
+            val hasNotificationBanner = !uiState.hasNotificationPermission
+            val hasExactAlarmBanner = !uiState.canScheduleExactAlarms
+            val exactAlarmBannerIndex = if (hasNotificationBanner) 1 else 0
+            val creatorIndex = exactAlarmBannerIndex + if (hasExactAlarmBanner) 1 else 0
+            val headerIndex = creatorIndex + 1
+            val listStartIndex = headerIndex + 1
+
+            if (hasNotificationBanner) {
                 item(key = "notification_permission_banner") {
                     PermissionBanner(
                         message = "Notification permission is required for reminders to appear.",
                         buttonLabel = "Allow Notifications",
-                        onActionClick = onRequestNotificationPermission
+                        onActionClick = onRequestNotificationPermission,
+                        modifier = Modifier.staggeredRiseEntrance(
+                            state = entranceState,
+                            staggerIndex = -firstAnimatedIndex
+                        )
                     )
                 }
             }
 
-            if (!uiState.canScheduleExactAlarms) {
+            if (hasExactAlarmBanner) {
                 item(key = "exact_alarm_permission_banner") {
                     PermissionBanner(
                         message = "Alarms & reminders access is required for reminders to fire on time.",
                         buttonLabel = "Allow Exact Alarms",
-                        onActionClick = onRequestExactAlarmPermission
+                        onActionClick = onRequestExactAlarmPermission,
+                        modifier = Modifier.staggeredRiseEntrance(
+                            state = entranceState,
+                            staggerIndex = exactAlarmBannerIndex - firstAnimatedIndex
+                        )
                     )
                 }
             }
@@ -119,7 +170,11 @@ fun RemindersScreen(
                     onMinuteChange = onMinuteChange,
                     onMinuteSelect = onMinuteSelect,
                     onAmPmSelect = onAmPmSelect,
-                    onAddReminder = onAddReminder
+                    onAddReminder = onAddReminder,
+                    modifier = Modifier.staggeredRiseEntrance(
+                        state = entranceState,
+                        staggerIndex = creatorIndex - firstAnimatedIndex
+                    )
                 )
             }
 
@@ -127,7 +182,12 @@ fun RemindersScreen(
                 Text(
                     text = "Scheduled Reminders",
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier
+                        .staggeredRiseEntrance(
+                            state = entranceState,
+                            staggerIndex = headerIndex - firstAnimatedIndex
+                        )
+                        .padding(top = 8.dp)
                 )
             }
 
@@ -137,20 +197,29 @@ fun RemindersScreen(
                         text = "No reminders set yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        modifier = Modifier
+                            .staggeredRiseEntrance(
+                                state = entranceState,
+                                staggerIndex = listStartIndex - firstAnimatedIndex
+                            )
+                            .padding(vertical = 8.dp)
                     )
                 }
             } else {
-                items(
+                itemsIndexed(
                     items = uiState.reminders,
-                    key = { it.id }
-                ) { reminder ->
+                    key = { _, reminder -> reminder.id }
+                ) { index, reminder ->
                     ReminderItemCard(
                         reminder = reminder,
                         onToggleEnabled = { enabled ->
                             onToggleReminderEnabled(reminder.id, enabled)
                         },
-                        onDelete = { onDeleteReminder(reminder.id) }
+                        onDelete = { onDeleteReminder(reminder.id) },
+                        modifier = Modifier.staggeredRiseEntrance(
+                            state = entranceState,
+                            staggerIndex = listStartIndex + index - firstAnimatedIndex
+                        )
                     )
                 }
             }
