@@ -17,13 +17,13 @@
 - **Dual Sort Modes:** Toggle between **Grouped** (similar emotions clumped together and separated by dividers) and **Alphabetical** (A–Z within each category), with "falling up" animated entry and saved preference across sessions.
 - **Collapsible Categories (Persisted):** If you had nothing but a bad day, just hide those pesky positive emotions entirely. Or vice-versa. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/d2cfa487-26d5-420e-8de8-a3118979ff48" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/7d396dea-cfbf-4e8d-a844-5c76b02c9a73" /></p>
 
 ### History & Entry Management ("View your Files")
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
 - **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/94d2cac2-4c38-4ca2-8bb2-d7c3d8c9794c" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/2d821e04-efb9-419c-a268-b8d276ad3b15" /></p>
 
 ### Live Mood Analytics ("Trends")
 - **Customizable Time Windows:** Adjust the timeframe that's being displayed so you can zero in on your ups and downs
@@ -33,12 +33,12 @@
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/9d160238-0915-465e-8b31-f7b49e231a0c" /></p>
 
-### Offline HTML Export
-- **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser. If other formats would be useful, let me know
+### Offline HTML Export & Import
+- **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser, so you can easily send it to mental health professionals or anyone else. If other formats would be useful, let me know.
 - **Custom Filenames:** Pre-filled date-stamped default (`FeelFile_History_yyyy-MM-dd.html`) with editable input, filename sanitization, and automatic `.html` suffix enforcement
 - **Structured Report Output:** Includes summary, category badges, an emotion frequency table with distribution bars and entry percentages, and month-grouped entry cards
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/d0c692db-130e-446e-a16f-a99cff543b01" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/c0e5ae34-af2b-4862-a0e3-56ff5092dcc6" /></p>
 
 ### Weekly Check-In Reminders ("Set Reminders")
 - **Flexible Recurring Schedules:** Create multiple weekly reminders with multi-day Sun–Sat selectors, 12-hour hour/minute steppers, `:00` / `:15` / `:30` / `:45` quick presets, and AM/PM toggles.
@@ -48,7 +48,7 @@
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
 - **Permission Guidance:** Presents conditional banners for Android 13+ notification permissions and Android 12+ exact alarm permissions.
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/5f74ced6-e5fe-457e-8301-6a8e2dd6567a" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/5b5bf203-095d-418d-99e2-15394c30e3dd" /></p>
 
 ### Privacy, UI & Architecture
 - **100% Local & Offline-First:** No accounts, no analytics, no internet access, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`.
