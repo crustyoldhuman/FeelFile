@@ -99,4 +99,5 @@ Windows 10/11. A lightweight video player for Windows and the web.
 
 <p align=center><img height="175" src="https://github.com/user-attachments/assets/18b09cc3-1475-4b77-814c-465702004802" /></p>
 
-Created with love by crustyoldhuman.
+---
+*FeelFile was created with love by [crustyoldhuman](https://github.com/crustyoldhuman)*
