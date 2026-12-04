@@ -66,7 +66,6 @@ class HistoryViewModel(
     )
 
     private data class TrendsQuery(
-        val isActive: Boolean,
         val unit: ExportRangeUnit,
         val amountText: String
     )
@@ -136,7 +135,6 @@ class HistoryViewModel(
     private val trendsQuery: Flow<TrendsQuery> = uiControls
         .map { controls ->
             TrendsQuery(
-                isActive = controls.selectedTab == HistoryTab.TRENDS,
                 unit = controls.trendsUnit,
                 amountText = controls.trendsAmountText
             )
@@ -151,20 +149,16 @@ class HistoryViewModel(
     }
         .conflate()
         .map { (entries, query) ->
-            if (!query.isActive) {
-                null
+            val validationError = validateAmountText(query.amountText, query.unit)
+            val parsedAmount = query.amountText.toIntOrNull()
+            if (validationError == null && parsedAmount != null) {
+                buildTrendsData(
+                    allEntries = entries,
+                    amount = parsedAmount,
+                    unit = query.unit
+                )
             } else {
-                val validationError = validateAmountText(query.amountText, query.unit)
-                val parsedAmount = query.amountText.toIntOrNull()
-                if (validationError == null && parsedAmount != null) {
-                    buildTrendsData(
-                        allEntries = entries,
-                        amount = parsedAmount,
-                        unit = query.unit
-                    )
-                } else {
-                    null
-                }
+                null
             }
         }
         .flowOn(Dispatchers.Default)
