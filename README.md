@@ -58,6 +58,12 @@
 - **Built-In Info & License Viewer:** Accessible **FeelFile Info** dialog on the home screen featuring app details, links, and an in-app viewer for the bundled Microsoft Fluent 3D Emoji MIT license.
 - **Tech Stack:** Kotlin, Jetpack Compose, Material 3, strict MVVM architecture, Min SDK 29 (Android 10) / Target SDK 37.
 
+## Installation
+- Android 10 and up is required
+- Navigate to the releases page [here](https://github.com/crustyoldhuman/FeelFile/releases) and click the newest release at the top.
+- Download the `.apk` from the Assets attached below the release message, and run the `.apk` on your android device and follow the instructions on screen.<br>
+*Note:* You must enable installation from unknown sources for whatever app you're using to open the `.apk` file. Your phone should give you a message, if not, the information how to enable unknown installation sources is easily searchable. 
+
 ## License
 
 FeelFile is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-or-later`).
