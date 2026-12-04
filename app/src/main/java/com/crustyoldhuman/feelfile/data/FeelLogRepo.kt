@@ -229,6 +229,16 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun getDismissedUpdateVersion(): String? {
+        return prefs.getString(KEY_DISMISSED_UPDATE_VERSION, null)
+    }
+
+    fun setDismissedUpdateVersion(version: String) {
+        prefs.edit {
+            putString(KEY_DISMISSED_UPDATE_VERSION, version)
+        }
+    }
+
     suspend fun loadReminders() {
         val loaded = withContext(Dispatchers.IO) {
             dbHelper.getAllReminders()
@@ -283,6 +293,7 @@ class FeelLogRepository private constructor(
         private const val KEY_COLLAPSED_EMOTION_CATEGORIES = "collapsed_emotion_categories"
         private const val KEY_EMOTION_SORT_MODE = "emotion_sort_mode"
         private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
+        private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
         private const val MILLIS_PER_MINUTE = 60_000L
 
         internal fun partitionNewEntries(

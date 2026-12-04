@@ -7,6 +7,10 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -55,6 +60,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.R
+import com.crustyoldhuman.feelfile.data.AppUpdateInfo
 import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
@@ -91,6 +99,9 @@ fun HomeScreen(
     onOpenAppLicenseClick: () -> Unit,
     onOpenEmojiLicenseClick: () -> Unit,
     onDismissLicenseDialog: () -> Unit,
+    onDownloadUpdateClick: () -> Unit,
+    onCancelUpdateClick: () -> Unit,
+    onDismissUpdateDialog: () -> Unit,
     onFileFeelsClick: () -> Unit,
     onViewHistoryClick: () -> Unit,
     onSetRemindersClick: () -> Unit,
@@ -166,8 +177,19 @@ fun HomeScreen(
             }
         }
 
+            val availableUpdate = uiState.availableUpdate
+            if (uiState.isUpdateDialogVisible && availableUpdate != null) {
+                UpdateAvailableDialog(
+                    releaseUrl = availableUpdate.releaseUrl,
+                    onDownloadClick = onDownloadUpdateClick,
+                    onCancelClick = onCancelUpdateClick,
+                    onDismiss = onDismissUpdateDialog
+                )
+            }
+
             if (uiState.isInfoDialogVisible) {
                 FeelFileInfoDialog(
+                    availableUpdate = availableUpdate,
                     onOpenAppLicenseClick = onOpenAppLicenseClick,
                     onOpenEmojiLicenseClick = onOpenEmojiLicenseClick,
                     onDismiss = onDismissInfoDialog
@@ -379,6 +401,7 @@ private fun hslColor(
 
 @Composable
 private fun FeelFileInfoDialog(
+    availableUpdate: AppUpdateInfo?,
     onOpenAppLicenseClick: () -> Unit,
     onOpenEmojiLicenseClick: () -> Unit,
     onDismiss: () -> Unit
@@ -419,6 +442,13 @@ private fun FeelFileInfoDialog(
                         text = "by crustyoldhuman",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
+                    )
+                }
+
+                if (availableUpdate != null) {
+                    UpdateAvailableInfoLine(
+                        releaseUrl = availableUpdate.releaseUrl,
+                        onOpenUrl = openUrl
                     )
                 }
 
@@ -557,6 +587,104 @@ private fun LicenseDialog(
     )
 }
 
+@Composable
+private fun UpdateAvailableDialog(
+    releaseUrl: String,
+    onDownloadClick: () -> Unit,
+    onCancelClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val uriHandler = LocalUriHandler.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
+        title = {
+            Text(
+                text = "Update available",
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        text = {
+            Text(
+                text = "FeelFile has a new version out! Click \"Download Page\" below to be taken to the update page, or \"Cancel\" to do it later. To find the download page later, click \"FeelFile Info\" on the home page.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDownloadClick()
+                    runCatching { uriHandler.openUri(releaseUrl) }
+                }
+            ) {
+                Text(text = "Download Page")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancelClick) {
+                Text(text = "Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun UpdateAvailableInfoLine(
+    releaseUrl: String,
+    onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f) != 0f
+    }
+
+    val pulseAlpha = if (animationsEnabled) {
+        val infiniteTransition = rememberInfiniteTransition(label = "UpdateAvailablePulse")
+        val animatedAlpha by infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "UpdateAvailablePulseAlpha"
+        )
+        animatedAlpha
+    } else {
+        1f
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = "Update Available!",
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Bold,
+                fontStyle = FontStyle.Italic
+            ),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = pulseAlpha),
+            textAlign = TextAlign.Center
+        )
+        InfoLinkText(
+            label = "Click here to go to the update page now.",
+            onClick = { onOpenUrl(releaseUrl) }
+        )
+    }
+}
+
 @Preview(showBackground = true)
 @Composable
 private fun HomeScreenPreview() {
@@ -568,6 +696,9 @@ private fun HomeScreenPreview() {
             onOpenAppLicenseClick = {},
             onOpenEmojiLicenseClick = {},
             onDismissLicenseDialog = {},
+            onDownloadUpdateClick = {},
+            onCancelUpdateClick = {},
+            onDismissUpdateDialog = {},
             onFileFeelsClick = {},
             onViewHistoryClick = {},
             onSetRemindersClick = {},

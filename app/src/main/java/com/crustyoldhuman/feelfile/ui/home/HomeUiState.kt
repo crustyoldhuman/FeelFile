@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.home
 
+import com.crustyoldhuman.feelfile.data.AppUpdateInfo
+
 enum class HomeDestination {
     HOME,
     FILE_FEELS,
@@ -15,5 +17,7 @@ data class HomeUiState(
     val isInfoDialogVisible: Boolean = false,
     val isLicenseDialogVisible: Boolean = false,
     val licenseDialogTitle: String = "",
-    val licenseText: String = ""
+    val licenseText: String = "",
+    val availableUpdate: AppUpdateInfo? = null,
+    val isUpdateDialogVisible: Boolean = false
 )

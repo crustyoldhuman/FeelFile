@@ -79,7 +79,10 @@ class MainActivity : ComponentActivity() {
         val repository = FeelLogRepository.getInstance(applicationContext)
         reminderScheduler = ReminderScheduler(applicationContext)
 
-        homeViewModel = ViewModelProvider(this)[HomeViewModel::class.java]
+        homeViewModel = ViewModelProvider(
+            this,
+            HomeViewModel.factory(repository)
+        )[HomeViewModel::class.java]
         fileFeelsViewModel = ViewModelProvider(
             this,
             FileFeelsViewModel.factory(repository)
@@ -138,6 +141,9 @@ class MainActivity : ComponentActivity() {
                     onOpenAppLicenseClick = ::openAppLicense,
                     onOpenEmojiLicenseClick = ::openEmojiLicense,
                     onDismissLicenseDialog = homeViewModel::onDismissLicenseDialog,
+                    onDownloadUpdateClick = homeViewModel::onDownloadUpdateClicked,
+                    onCancelUpdateClick = homeViewModel::onCancelUpdateDialog,
+                    onDismissUpdateDialog = homeViewModel::onDismissUpdateDialog,
                     onFileFeelsClick = homeViewModel::onFileFeelsClicked,
                     onViewHistoryClick = {
                         historyViewModel.resetExpandedState()

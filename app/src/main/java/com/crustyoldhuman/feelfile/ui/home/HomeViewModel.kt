@@ -3,15 +3,42 @@
 package com.crustyoldhuman.feelfile.ui.home
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.crustyoldhuman.feelfile.BuildConfig
+import com.crustyoldhuman.feelfile.data.FeelLogRepository
+import com.crustyoldhuman.feelfile.data.GitHubUpdateChecker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class HomeViewModel : ViewModel() {
+class HomeViewModel(
+    private val repository: FeelLogRepository,
+    private val updateChecker: GitHubUpdateChecker = GitHubUpdateChecker(),
+    private val currentVersionName: String = BuildConfig.VERSION_NAME
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    init {
+        checkForUpdates()
+    }
+
+    private fun checkForUpdates() {
+        viewModelScope.launch {
+            val update = updateChecker.checkForUpdate(currentVersionName) ?: return@launch
+            val dismissedVersion = repository.getDismissedUpdateVersion()
+            _uiState.update {
+                it.copy(
+                    availableUpdate = update,
+                    isUpdateDialogVisible = dismissedVersion != update.latestVersion
+                )
+            }
+        }
+    }
 
     fun onFileFeelsClicked() {
         _uiState.update {
@@ -82,5 +109,34 @@ class HomeViewModel : ViewModel() {
 
     fun onDismissLicenseDialog() {
         _uiState.update { it.copy(isLicenseDialogVisible = false) }
+    }
+
+    fun onDownloadUpdateClicked() {
+        _uiState.update { it.copy(isUpdateDialogVisible = false) }
+    }
+
+    fun onCancelUpdateDialog() {
+        val version = _uiState.value.availableUpdate?.latestVersion
+        if (version != null) {
+            repository.setDismissedUpdateVersion(version)
+        }
+        _uiState.update { it.copy(isUpdateDialogVisible = false) }
+    }
+
+    fun onDismissUpdateDialog() {
+        _uiState.update { it.copy(isUpdateDialogVisible = false) }
+    }
+
+    companion object {
+        fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {
+            return object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    if (modelClass.isAssignableFrom(HomeViewModel::class.java)) {
+                        return requireNotNull(modelClass.cast(HomeViewModel(repository)))
+                    }
+                    throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+                }
+            }
+        }
     }
 }
