@@ -28,6 +28,7 @@ class GitHubUpdateChecker(
                 val url = URL("https://api.github.com/repos/$owner/$repo/releases/latest")
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
+                    useCaches = false
                     connectTimeout = TIMEOUT_MS
                     readTimeout = TIMEOUT_MS
                     setRequestProperty("Accept", "application/vnd.github+json")
@@ -71,28 +72,36 @@ class GitHubUpdateChecker(
     }
 
     private data class SemanticVersion(
-        val major: Int,
-        val minor: Int,
-        val patch: Int
+        val parts: List<Int>
     ) : Comparable<SemanticVersion> {
         val canonical: String
-            get() = "$major.$minor.$patch"
+            get() {
+                var end = parts.size
+                while (end > 3 && parts[end - 1] == 0) {
+                    end--
+                }
+                return parts.subList(0, end).joinToString(".")
+            }
 
         override fun compareTo(other: SemanticVersion): Int {
-            if (major != other.major) return major.compareTo(other.major)
-            if (minor != other.minor) return minor.compareTo(other.minor)
-            return patch.compareTo(other.patch)
+            val maxLen = maxOf(parts.size, other.parts.size)
+            for (i in 0 until maxLen) {
+                val a = parts.getOrElse(i) { 0 }
+                val b = other.parts.getOrElse(i) { 0 }
+                if (a != b) return a.compareTo(b)
+            }
+            return 0
         }
 
         companion object {
             fun parse(raw: String): SemanticVersion? {
                 val cleaned = raw.trim().removePrefix("v").removePrefix("V")
-                val parts = cleaned.split('.')
-                if (parts.size != 3) return null
-                val major = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-                val minor = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-                val patch = parts[2].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-                return SemanticVersion(major, minor, patch)
+                val rawParts = cleaned.split('.')
+                if (rawParts.size !in 3..4) return null
+                val parsed = rawParts.map { segment ->
+                    segment.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+                }
+                return SemanticVersion(parsed)
             }
         }
     }

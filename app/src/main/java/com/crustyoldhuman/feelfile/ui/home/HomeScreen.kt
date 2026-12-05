@@ -1,5 +1,7 @@
 // Copyright (C) 2026 <Kevin Stanislawski>
 // SPDX-License-Identifier: GPL-3.0-only
+@file:Suppress("SpellCheckingInspection")
+
 package com.crustyoldhuman.feelfile.ui.home
 
 import android.provider.Settings
@@ -442,6 +444,12 @@ private fun FeelFileInfoDialog(
                         text = "by crustyoldhuman",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center
+                    )
+                    InfoLinkText(
+                        label = "FeelFile GitHub Page (Help & Info)",
+                        onClick = {
+                            openUrl("https://github.com/crustyoldhuman/FeelFile")
+                        }
                     )
                 }
 
