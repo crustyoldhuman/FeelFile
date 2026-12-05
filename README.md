@@ -23,7 +23,7 @@
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
 - **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/89bff364-85c2-4ea1-adcb-38f3e6ff3449" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/14aadcff-6774-4d4f-8014-6c1af8ddd66a" /></p>
 
 ### Live Mood Analytics ("Trends")
 - **Customizable Time Windows:** Adjust the timeframe that's being displayed so you can zero in on your ups and downs
