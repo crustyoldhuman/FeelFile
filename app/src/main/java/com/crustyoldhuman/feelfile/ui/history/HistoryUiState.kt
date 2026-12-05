@@ -5,10 +5,22 @@ package com.crustyoldhuman.feelfile.ui.history
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCategory
+import java.time.LocalDate
 
 enum class HistoryTab(val label: String) {
     ENTRIES("Entries"),
     TRENDS("Trends")
+}
+
+enum class TrendsRangeMode(val label: String) {
+    WEEKS("Weeks"),
+    MONTHS("Months"),
+    RANGE("Range")
+}
+
+enum class TrendsDatePickerTarget {
+    START,
+    END
 }
 
 enum class WeekConnectorPosition {
@@ -87,8 +99,11 @@ data class HistoryUiState(
     val pendingDeleteEntry: HistoryEntryItem? = null,
     val pendingDeleteMonth: HistoryMonthGroup? = null,
     val dontAskDeleteAgainChecked: Boolean = false,
-    val trendsUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
+    val trendsRangeMode: TrendsRangeMode = TrendsRangeMode.WEEKS,
     val trendsAmountText: String = "1",
+    val trendsStartDate: LocalDate = LocalDate.now().minusWeeks(1),
+    val trendsEndDate: LocalDate = LocalDate.now(),
+    val activeTrendsDatePicker: TrendsDatePickerTarget? = null,
     val trendsErrorMessage: String? = null,
     val trendsData: HistoryTrendsData? = null,
     val isExportDialogVisible: Boolean = false,

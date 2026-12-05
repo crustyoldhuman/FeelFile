@@ -50,11 +50,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -63,9 +66,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -128,6 +133,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -290,9 +299,12 @@ fun HistoryScreen(
     onRequestDeleteMonth: (String) -> Unit,
     onConfirmDeleteMonth: () -> Unit,
     onDismissDeleteMonthDialog: () -> Unit,
-    onTrendsUnitSelect: (ExportRangeUnit) -> Unit,
+    onTrendsRangeModeSelect: (TrendsRangeMode) -> Unit,
     onTrendsAmountTextChange: (String) -> Unit,
     onTrendsAmountStep: (Int) -> Unit,
+    onOpenTrendsDatePicker: (TrendsDatePickerTarget) -> Unit,
+    onTrendsDateSelected: (TrendsDatePickerTarget, LocalDate) -> Unit,
+    onDismissTrendsDatePicker: () -> Unit,
     onOpenExportDialog: () -> Unit,
     onDismissExportDialog: () -> Unit,
     onExportUnitSelect: (ExportRangeUnit) -> Unit,
@@ -953,17 +965,35 @@ fun HistoryScreen(
                     HistoryTrendsContent(
                         entranceState = trendsEntranceState,
                         listState = trendsListState,
-                        unit = uiState.trendsUnit,
+                        rangeMode = uiState.trendsRangeMode,
                         amountText = uiState.trendsAmountText,
+                        startDate = uiState.trendsStartDate,
+                        endDate = uiState.trendsEndDate,
                         errorMessage = uiState.trendsErrorMessage,
                         trendsData = uiState.trendsData,
-                        onUnitSelect = onTrendsUnitSelect,
+                        onRangeModeSelect = onTrendsRangeModeSelect,
                         onAmountTextChange = onTrendsAmountTextChange,
-                        onAmountStep = onTrendsAmountStep
+                        onAmountStep = onTrendsAmountStep,
+                        onOpenDatePicker = onOpenTrendsDatePicker
                     )
                 }
             }
         }
+    }
+
+    uiState.activeTrendsDatePicker?.let { pickerTarget ->
+        val initialDate = when (pickerTarget) {
+            TrendsDatePickerTarget.START -> uiState.trendsStartDate
+            TrendsDatePickerTarget.END -> uiState.trendsEndDate
+        }
+        TrendsDatePickerDialog(
+            target = pickerTarget,
+            initialDate = initialDate,
+            onDateSelected = { selectedDate ->
+                onTrendsDateSelected(pickerTarget, selectedDate)
+            },
+            onDismiss = onDismissTrendsDatePicker
+        )
     }
 
     if (uiState.isExportDialogVisible) {
@@ -1445,13 +1475,16 @@ private fun LazyCardSlice(
 private fun HistoryTrendsContent(
     entranceState: StaggeredRiseEntranceState,
     listState: LazyListState,
-    unit: ExportRangeUnit,
+    rangeMode: TrendsRangeMode,
     amountText: String,
+    startDate: LocalDate,
+    endDate: LocalDate,
     errorMessage: String?,
     trendsData: HistoryTrendsData?,
-    onUnitSelect: (ExportRangeUnit) -> Unit,
+    onRangeModeSelect: (TrendsRangeMode) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
+    onOpenDatePicker: (TrendsDatePickerTarget) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardColors = FeelFileCardDefaults.outlinedCardColors()
@@ -1474,19 +1507,30 @@ private fun HistoryTrendsContent(
     ) {
         item(key = "trends_range_selector", contentType = "trends_range") {
             TrendsRangeSelectorCard(
-                unit = unit,
+                rangeMode = rangeMode,
                 amountText = amountText,
+                startDate = startDate,
+                endDate = endDate,
                 errorMessage = errorMessage,
-                onUnitSelect = onUnitSelect,
+                onRangeModeSelect = onRangeModeSelect,
                 onAmountTextChange = onAmountTextChange,
                 onAmountStep = onAmountStep,
-                cardColors = cardColors,
+                onOpenDatePicker = onOpenDatePicker,
+                cardColors = cardColors.copy(
+                    containerColor = historyMonthContainerColor(),
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
                 modifier = Modifier.staggeredRiseEntrance(entranceState, -firstAnimatedGroupIndex)
             )
         }
 
         if (trendsData != null) {
             if (trendsData.totalEntries == 0) {
+                val emptyText = if (rangeMode == TrendsRangeMode.RANGE) {
+                    "No entries found for ${trendsData.rangeLabel}."
+                } else {
+                    "No entries found in the ${trendsData.rangeLabel.lowercase(Locale.US)}."
+                }
                 item(key = "trends_empty", contentType = "trends_empty") {
                     OutlinedCard(
                         colors = cardColors,
@@ -1496,7 +1540,7 @@ private fun HistoryTrendsContent(
                             .padding(top = 12.dp)
                     ) {
                         Text(
-                            text = "No entries found in the ${trendsData.rangeLabel.lowercase(Locale.US)}.",
+                            text = emptyText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -1634,26 +1678,35 @@ private fun HistoryTrendsContent(
 
 @Composable
 private fun TrendsRangeSelectorCard(
-    unit: ExportRangeUnit,
+    rangeMode: TrendsRangeMode,
     amountText: String,
+    startDate: LocalDate,
+    endDate: LocalDate,
     errorMessage: String?,
-    onUnitSelect: (ExportRangeUnit) -> Unit,
+    onRangeModeSelect: (TrendsRangeMode) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
+    onOpenDatePicker: (TrendsDatePickerTarget) -> Unit,
     cardColors: androidx.compose.material3.CardColors,
     modifier: Modifier = Modifier
 ) {
     val parsedAmount = amountText.toIntOrNull()
-    val maxAllowed = if (unit == ExportRangeUnit.WEEKS) {
+    val maxAllowed = if (rangeMode == TrendsRangeMode.WEEKS) {
         HistoryViewModel.MAX_EXPORT_WEEKS
     } else {
         HistoryViewModel.MAX_EXPORT_MONTHS
     }
     val canDecrement = (parsedAmount ?: 1) > 1
     val canIncrement = (parsedAmount ?: 0) < maxAllowed
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()) }
+    val startDateText = remember(startDate) { dateFormatter.format(startDate) }
+    val endDateText = remember(endDate) { dateFormatter.format(endDate) }
+    val fieldColor = MaterialTheme.colorScheme.onSurface
+    val fieldBorderColor = trendsFieldBorderColor()
 
     OutlinedCard(
         colors = cardColors,
+        border = BorderStroke(1.dp, historyMonthBorderColor()),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -1671,66 +1724,224 @@ private fun TrendsRangeSelectorCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ExportRangeUnit.entries.forEach { option ->
+                TrendsRangeMode.entries.forEach { option ->
+                    val isSelected = rangeMode == option
                     FilterChip(
-                        selected = unit == option,
-                        onClick = { onUnitSelect(option) },
-                        label = { Text(text = option.pluralLabel) },
+                        selected = isSelected,
+                        onClick = { onRangeModeSelect(option) },
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            selectedBorderColor = fieldBorderColor,
+                            selectedBorderWidth = 1.dp
+                        ),
+                        label = {
+                            Text(
+                                text = option.label,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onAmountStep(-1) },
-                    enabled = canDecrement,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(44.dp)
+            if (rangeMode == TrendsRangeMode.RANGE) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(text = "−")
+                    TrendsDateField(
+                        label = "Start Date",
+                        formattedDate = startDateText,
+                        onClick = { onOpenDatePicker(TrendsDatePickerTarget.START) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TrendsDateField(
+                        label = "End Date",
+                        formattedDate = endDateText,
+                        onClick = { onOpenDatePicker(TrendsDatePickerTarget.END) },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-
-                OutlinedTextField(
-                    value = amountText,
-                    onValueChange = onAmountTextChange,
-                    singleLine = true,
-                    isError = errorMessage != null,
-                    label = {
-                        Text(
-                            text = if (unit == ExportRangeUnit.WEEKS) {
-                                "Weeks (1–${HistoryViewModel.MAX_EXPORT_WEEKS})"
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { onAmountStep(-1) },
+                        enabled = canDecrement,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = fieldColor
+                        ),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (canDecrement) {
+                                fieldBorderColor
                             } else {
-                                "Months"
+                                fieldBorderColor.copy(alpha = 0.38f)
                             }
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Text(text = "−")
+                    }
 
-                OutlinedButton(
-                    onClick = { onAmountStep(1) },
-                    enabled = canIncrement,
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Text(text = "+")
+                    OutlinedTextField(
+                        value = amountText,
+                        onValueChange = onAmountTextChange,
+                        singleLine = true,
+                        isError = errorMessage != null,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = fieldColor,
+                            unfocusedTextColor = fieldColor,
+                            focusedBorderColor = fieldBorderColor,
+                            unfocusedBorderColor = fieldBorderColor,
+                            focusedLabelColor = fieldColor,
+                            unfocusedLabelColor = fieldColor,
+                            cursorColor = fieldColor
+                        ),
+                        label = {
+                            Text(
+                                text = if (rangeMode == TrendsRangeMode.WEEKS) {
+                                    "Weeks (1–${HistoryViewModel.MAX_EXPORT_WEEKS})"
+                                } else {
+                                    "Months"
+                                }
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    OutlinedButton(
+                        onClick = { onAmountStep(1) },
+                        enabled = canIncrement,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = fieldColor
+                        ),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (canIncrement) {
+                                fieldBorderColor
+                            } else {
+                                fieldBorderColor.copy(alpha = 0.38f)
+                            }
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Text(text = "+")
+                    }
                 }
-            }
 
-            if (errorMessage != null) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TrendsDateField(
+    label: String,
+    formattedDate: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val fieldColor = MaterialTheme.colorScheme.onSurface
+    val fieldBorderColor = trendsFieldBorderColor()
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color.Transparent,
+        contentColor = fieldColor,
+        border = BorderStroke(1.dp, fieldBorderColor),
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "$label: $formattedDate"
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = fieldColor
+            )
+            Text(
+                text = formattedDate,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrendsDatePickerDialog(
+    target: TrendsDatePickerTarget,
+    initialDate: LocalDate,
+    onDateSelected: (LocalDate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val initialUtcMillis = remember(initialDate) {
+        initialDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+    val datePickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialUtcMillis
+    )
+    val selectedDate = datePickerState.selectedDateMillis?.let { millis ->
+        Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+    }
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    selectedDate?.let(onDateSelected)
+                },
+                enabled = selectedDate != null
+            ) {
+                Text(text = "OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancel")
+            }
+        }
+    ) {
+        DatePicker(
+            state = datePickerState,
+            title = {
+                Text(
+                    text = when (target) {
+                        TrendsDatePickerTarget.START -> "Select start date"
+                        TrendsDatePickerTarget.END -> "Select end date"
+                    },
+                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)
+                )
+            }
+        )
     }
 }
 
@@ -1810,9 +2021,15 @@ private fun TrendStatTile(
     value: String,
     modifier: Modifier = Modifier
 ) {
+    val tileColor = if (isSystemInDarkTheme()) {
+        lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.30f)
+    } else {
+        lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.06f)
+    }.copy(alpha = 0.55f)
+
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        color = tileColor,
         modifier = modifier
     ) {
         Column(
@@ -2401,14 +2618,28 @@ private fun EmotionIconImage(
 }
 
 @Composable
-private fun historyMonthContainerColor(alpha: Float): Color {
+private fun historyMonthContainerColor(): Color {
     val baseSurface = MaterialTheme.colorScheme.surface
     val adjusted = if (isSystemInDarkTheme()) {
         lerp(baseSurface, Color.White, 0.18f)
     } else {
         lerp(baseSurface, Color.Black, 0.06f)
     }
-    return adjusted.copy(alpha = alpha)
+    return adjusted.copy(alpha = FeelFileCardDefaults.CONTAINER_ALPHA)
+}
+
+@Composable
+private fun historyMonthBorderColor(): Color {
+    return if (isSystemInDarkTheme()) {
+        lerp(MaterialTheme.colorScheme.outlineVariant, Color.Black, 0.285f)
+    } else {
+        lerp(MaterialTheme.colorScheme.outlineVariant, Color.Black, 0.14f)
+    }
+}
+
+@Composable
+private fun trendsFieldBorderColor(): Color {
+    return lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.outline, 0.30f)
 }
 
 @Composable
@@ -2428,9 +2659,9 @@ private fun HistoryMonthHeaderCard(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = historyMonthContainerColor(alpha = 0.85f),
+        color = historyMonthContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, historyMonthBorderColor()),
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
@@ -2477,9 +2708,9 @@ private fun HistoryMonthCollapseButton(
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = historyMonthContainerColor(alpha = FeelFileCardDefaults.CONTAINER_ALPHA),
+        color = historyMonthContainerColor(),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, historyMonthBorderColor()),
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
@@ -2651,9 +2882,12 @@ private fun HistoryScreenPreview() {
             onRequestDeleteMonth = {},
             onConfirmDeleteMonth = {},
             onDismissDeleteMonthDialog = {},
-            onTrendsUnitSelect = {},
+            onTrendsRangeModeSelect = {},
             onTrendsAmountTextChange = {},
             onTrendsAmountStep = {},
+            onOpenTrendsDatePicker = {},
+            onTrendsDateSelected = { _, _ -> },
+            onDismissTrendsDatePicker = {},
             onOpenExportDialog = {},
             onDismissExportDialog = {},
             onExportUnitSelect = {},

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -49,8 +50,11 @@ class HistoryViewModel(
         val pendingDeleteEntryId: Long? = null,
         val pendingDeleteMonthKey: String? = null,
         val dontAskDeleteAgainChecked: Boolean = false,
-        val trendsUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
+        val trendsRangeMode: TrendsRangeMode = TrendsRangeMode.WEEKS,
         val trendsAmountText: String = "1",
+        val trendsStartDate: LocalDate = LocalDate.now().minusWeeks(1),
+        val trendsEndDate: LocalDate = LocalDate.now(),
+        val activeTrendsDatePicker: TrendsDatePickerTarget? = null,
         val trendsErrorMessage: String? = null,
         val isExportDialogVisible: Boolean = false,
         val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
@@ -66,8 +70,10 @@ class HistoryViewModel(
     )
 
     private data class TrendsQuery(
-        val unit: ExportRangeUnit,
-        val amountText: String
+        val rangeMode: TrendsRangeMode,
+        val amountText: String,
+        val startDate: LocalDate,
+        val endDate: LocalDate
     )
 
     private val expandedMonthKeys = MutableStateFlow(setOf(YearMonth.now().toString()))
@@ -135,8 +141,10 @@ class HistoryViewModel(
     private val trendsQuery: Flow<TrendsQuery> = uiControls
         .map { controls ->
             TrendsQuery(
-                unit = controls.trendsUnit,
-                amountText = controls.trendsAmountText
+                rangeMode = controls.trendsRangeMode,
+                amountText = controls.trendsAmountText,
+                startDate = controls.trendsStartDate,
+                endDate = controls.trendsEndDate
             )
         }
         .distinctUntilChanged()
@@ -149,16 +157,32 @@ class HistoryViewModel(
     }
         .conflate()
         .map { (entries, query) ->
-            val validationError = validateAmountText(query.amountText, query.unit)
-            val parsedAmount = query.amountText.toIntOrNull()
-            if (validationError == null && parsedAmount != null) {
-                buildTrendsData(
-                    allEntries = entries,
-                    amount = parsedAmount,
-                    unit = query.unit
-                )
-            } else {
-                null
+            when (query.rangeMode) {
+                TrendsRangeMode.WEEKS, TrendsRangeMode.MONTHS -> {
+                    val unit = if (query.rangeMode == TrendsRangeMode.WEEKS) {
+                        ExportRangeUnit.WEEKS
+                    } else {
+                        ExportRangeUnit.MONTHS
+                    }
+                    val validationError = validateAmountText(query.amountText, unit)
+                    val parsedAmount = query.amountText.toIntOrNull()
+                    if (validationError == null && parsedAmount != null) {
+                        buildTrendsDataForRelativeRange(
+                            allEntries = entries,
+                            amount = parsedAmount,
+                            unit = unit
+                        )
+                    } else {
+                        null
+                    }
+                }
+                TrendsRangeMode.RANGE -> {
+                    buildTrendsDataForDateRange(
+                        allEntries = entries,
+                        startDate = query.startDate,
+                        endDate = query.endDate
+                    )
+                }
             }
         }
         .flowOn(Dispatchers.Default)
@@ -188,8 +212,11 @@ class HistoryViewModel(
             pendingDeleteEntry = pendingDeleteEntry,
             pendingDeleteMonth = pendingDeleteMonth,
             dontAskDeleteAgainChecked = controls.dontAskDeleteAgainChecked,
-            trendsUnit = controls.trendsUnit,
+            trendsRangeMode = controls.trendsRangeMode,
             trendsAmountText = controls.trendsAmountText,
+            trendsStartDate = controls.trendsStartDate,
+            trendsEndDate = controls.trendsEndDate,
+            activeTrendsDatePicker = controls.activeTrendsDatePicker,
             trendsErrorMessage = controls.trendsErrorMessage,
             trendsData = trendsData,
             isExportDialogVisible = controls.isExportDialogVisible,
@@ -240,48 +267,79 @@ class HistoryViewModel(
     fun onTabSelected(tab: HistoryTab) {
         uiControls.update { current ->
             if (tab == HistoryTab.TRENDS) {
-                val sanitizedAmount = current.trendsAmountText.toIntOrNull()?.let { value ->
-                    val max = if (current.trendsUnit == ExportRangeUnit.WEEKS) {
-                        MAX_EXPORT_WEEKS
-                    } else {
-                        MAX_EXPORT_MONTHS
+                val sanitizedAmountText = when (current.trendsRangeMode) {
+                    TrendsRangeMode.WEEKS -> {
+                        (current.trendsAmountText.toIntOrNull() ?: 1)
+                            .coerceIn(1, MAX_EXPORT_WEEKS)
+                            .toString()
                     }
-                    value.coerceIn(1, max)
-                } ?: 1
+                    TrendsRangeMode.MONTHS -> {
+                        (current.trendsAmountText.toIntOrNull() ?: 1)
+                            .coerceIn(1, MAX_EXPORT_MONTHS)
+                            .toString()
+                    }
+                    TrendsRangeMode.RANGE -> current.trendsAmountText
+                }
                 current.copy(
                     selectedTab = tab,
                     isEditMode = false,
                     pendingDeleteEntryId = null,
                     pendingDeleteMonthKey = null,
                     dontAskDeleteAgainChecked = false,
-                    trendsAmountText = sanitizedAmount.toString(),
+                    trendsAmountText = sanitizedAmountText,
                     trendsErrorMessage = null
                 )
             } else {
-                current.copy(selectedTab = tab)
+                current.copy(
+                    selectedTab = tab,
+                    activeTrendsDatePicker = null
+                )
             }
         }
     }
 
-    fun onTrendsUnitSelected(unit: ExportRangeUnit) {
+    fun onTrendsRangeModeSelected(mode: TrendsRangeMode) {
         uiControls.update { current ->
-            val parsed = current.trendsAmountText.toIntOrNull()
-            val adjusted = when (unit) {
-                ExportRangeUnit.WEEKS -> (parsed ?: 1).coerceIn(1, MAX_EXPORT_WEEKS)
-                ExportRangeUnit.MONTHS -> (parsed ?: 1).coerceIn(1, MAX_EXPORT_MONTHS)
+            when (mode) {
+                TrendsRangeMode.WEEKS -> {
+                    val parsed = current.trendsAmountText.toIntOrNull()
+                    val adjusted = (parsed ?: 1).coerceIn(1, MAX_EXPORT_WEEKS)
+                    current.copy(
+                        trendsRangeMode = mode,
+                        trendsAmountText = adjusted.toString(),
+                        trendsErrorMessage = null,
+                        activeTrendsDatePicker = null
+                    )
+                }
+                TrendsRangeMode.MONTHS -> {
+                    val parsed = current.trendsAmountText.toIntOrNull()
+                    val adjusted = (parsed ?: 1).coerceIn(1, MAX_EXPORT_MONTHS)
+                    current.copy(
+                        trendsRangeMode = mode,
+                        trendsAmountText = adjusted.toString(),
+                        trendsErrorMessage = null,
+                        activeTrendsDatePicker = null
+                    )
+                }
+                TrendsRangeMode.RANGE -> {
+                    current.copy(
+                        trendsRangeMode = mode,
+                        trendsErrorMessage = null
+                    )
+                }
             }
-            current.copy(
-                trendsUnit = unit,
-                trendsAmountText = adjusted.toString(),
-                trendsErrorMessage = null
-            )
         }
     }
 
     fun onTrendsAmountTextChanged(rawText: String) {
         val digitsOnly = rawText.filter { it.isDigit() }.take(MAX_MONTH_DIGITS)
         uiControls.update { current ->
-            val error = validateAmountText(digitsOnly, current.trendsUnit)
+            val unit = when (current.trendsRangeMode) {
+                TrendsRangeMode.WEEKS -> ExportRangeUnit.WEEKS
+                TrendsRangeMode.MONTHS -> ExportRangeUnit.MONTHS
+                TrendsRangeMode.RANGE -> return@update current
+            }
+            val error = validateAmountText(digitsOnly, unit)
             current.copy(
                 trendsAmountText = digitsOnly,
                 trendsErrorMessage = error
@@ -291,10 +349,10 @@ class HistoryViewModel(
 
     fun onTrendsAmountStepped(delta: Int) {
         uiControls.update { current ->
-            val max = if (current.trendsUnit == ExportRangeUnit.WEEKS) {
-                MAX_EXPORT_WEEKS
-            } else {
-                MAX_EXPORT_MONTHS
+            val max = when (current.trendsRangeMode) {
+                TrendsRangeMode.WEEKS -> MAX_EXPORT_WEEKS
+                TrendsRangeMode.MONTHS -> MAX_EXPORT_MONTHS
+                TrendsRangeMode.RANGE -> return@update current
             }
             val currentVal = current.trendsAmountText.toIntOrNull() ?: 1
             val nextVal = (currentVal + delta).coerceIn(1, max)
@@ -305,12 +363,52 @@ class HistoryViewModel(
         }
     }
 
+    fun onOpenTrendsDatePicker(target: TrendsDatePickerTarget) {
+        uiControls.update { it.copy(activeTrendsDatePicker = target) }
+    }
+
+    fun onDismissTrendsDatePicker() {
+        uiControls.update { it.copy(activeTrendsDatePicker = null) }
+    }
+
+    fun onTrendsDateSelected(target: TrendsDatePickerTarget, selectedDate: LocalDate) {
+        uiControls.update { current ->
+            when (target) {
+                TrendsDatePickerTarget.START -> {
+                    val adjustedEnd = if (selectedDate.isAfter(current.trendsEndDate)) {
+                        selectedDate
+                    } else {
+                        current.trendsEndDate
+                    }
+                    current.copy(
+                        trendsStartDate = selectedDate,
+                        trendsEndDate = adjustedEnd,
+                        activeTrendsDatePicker = null
+                    )
+                }
+                TrendsDatePickerTarget.END -> {
+                    val adjustedStart = if (selectedDate.isBefore(current.trendsStartDate)) {
+                        selectedDate
+                    } else {
+                        current.trendsStartDate
+                    }
+                    current.copy(
+                        trendsStartDate = adjustedStart,
+                        trendsEndDate = selectedDate,
+                        activeTrendsDatePicker = null
+                    )
+                }
+            }
+        }
+    }
+
     fun onEnterEditMode() {
         uiControls.update {
             it.copy(
                 selectedTab = HistoryTab.ENTRIES,
                 isMenuExpanded = false,
-                isEditMode = true
+                isEditMode = true,
+                activeTrendsDatePicker = null
             )
         }
     }
@@ -755,7 +853,7 @@ class HistoryViewModel(
         return null
     }
 
-    private fun buildTrendsData(
+    private fun buildTrendsDataForRelativeRange(
         allEntries: List<FeelEntry>,
         amount: Int,
         unit: ExportRangeUnit
@@ -777,6 +875,56 @@ class HistoryViewModel(
         }
         val rangeLabel = "Last $amount $unitWord"
 
+        return buildTrendsData(
+            filtered = filtered,
+            rangeLabel = rangeLabel,
+            zoneId = zoneId,
+            locale = locale
+        )
+    }
+
+    private fun buildTrendsDataForDateRange(
+        allEntries: List<FeelEntry>,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): HistoryTrendsData {
+        val zoneId = ZoneId.systemDefault()
+        val locale = Locale.getDefault()
+        val effectiveStart = if (startDate.isAfter(endDate)) endDate else startDate
+        val effectiveEnd = if (endDate.isBefore(startDate)) startDate else endDate
+        val startMillis = effectiveStart.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val endExclusiveMillis = effectiveEnd.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+
+        val filtered = allEntries
+            .filter { it.timestampMillis in startMillis until endExclusiveMillis }
+            .sortedWith(
+                compareByDescending<FeelEntry> { it.timestampMillis }
+                    .thenByDescending { it.id }
+            )
+
+        val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
+        val startText = spanFormatter.format(effectiveStart)
+        val endText = spanFormatter.format(effectiveEnd)
+        val rangeLabel = if (effectiveStart == effectiveEnd) {
+            startText
+        } else {
+            "$startText – $endText"
+        }
+
+        return buildTrendsData(
+            filtered = filtered,
+            rangeLabel = rangeLabel,
+            zoneId = zoneId,
+            locale = locale
+        )
+    }
+
+    private fun buildTrendsData(
+        filtered: List<FeelEntry>,
+        rangeLabel: String,
+        zoneId: ZoneId,
+        locale: Locale
+    ): HistoryTrendsData {
         if (filtered.isEmpty()) {
             return HistoryTrendsData(
                 rangeLabel = rangeLabel,

@@ -181,9 +181,12 @@ class MainActivity : ComponentActivity() {
                             onRequestDeleteMonth = historyViewModel::onRequestDeleteMonth,
                             onConfirmDeleteMonth = historyViewModel::onConfirmDeleteMonth,
                             onDismissDeleteMonthDialog = historyViewModel::onDismissDeleteMonthDialog,
-                            onTrendsUnitSelect = historyViewModel::onTrendsUnitSelected,
+                            onTrendsRangeModeSelect = historyViewModel::onTrendsRangeModeSelected,
                             onTrendsAmountTextChange = historyViewModel::onTrendsAmountTextChanged,
                             onTrendsAmountStep = historyViewModel::onTrendsAmountStepped,
+                            onOpenTrendsDatePicker = historyViewModel::onOpenTrendsDatePicker,
+                            onTrendsDateSelected = historyViewModel::onTrendsDateSelected,
+                            onDismissTrendsDatePicker = historyViewModel::onDismissTrendsDatePicker,
                             onOpenExportDialog = historyViewModel::onOpenExportDialog,
                             onDismissExportDialog = historyViewModel::onDismissExportDialog,
                             onExportUnitSelect = historyViewModel::onExportUnitSelected,
@@ -269,6 +272,7 @@ class MainActivity : ComponentActivity() {
         historyViewModel.onMenuExpandedChanged(false)
         historyViewModel.onDismissDeleteDialog()
         historyViewModel.onDismissDeleteMonthDialog()
+        historyViewModel.onDismissTrendsDatePicker()
         historyViewModel.onDismissExportDialog()
         historyViewModel.onDismissImportDialog()
     }
