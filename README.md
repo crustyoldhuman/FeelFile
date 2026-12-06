@@ -23,7 +23,7 @@
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
 - **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/2d821e04-efb9-419c-a268-b8d276ad3b15" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/b9bbab38-807f-4e38-87b7-62248c79be75" /></p>
 
 ### Live Mood Analytics ("Trends")
 - **Customizable Time Windows:** Adjust the timeframe that's being displayed so you can zero in on your ups and downs
@@ -31,7 +31,7 @@
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/9d160238-0915-465e-8b31-f7b49e231a0c" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/49c45684-1942-487b-ad3f-bd20fe18beb5" /></p>
 
 ### Offline HTML Export & Import
 - **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser, so you can easily send it to mental health professionals or anyone else. If other formats would be useful, let me know.
@@ -49,7 +49,7 @@
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
 - **Permission Guidance:** Presents conditional banners for Android 13+ notification permissions and Android 12+ exact alarm permissions.
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/5b5bf203-095d-418d-99e2-15394c30e3dd" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/31d44e87-90a3-4025-95cc-e9c3db67b943" /></p>
 
 ### Privacy, UI & Architecture
 - **100% Local & Offline-First:** No accounts, no analytics, no internet access, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`.
