@@ -239,6 +239,16 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun getLastUpdateCheckTimeMillis(): Long {
+        return prefs.getLong(KEY_LAST_UPDATE_CHECK_MILLIS, 0L)
+    }
+
+    fun setLastUpdateCheckTimeMillis(timestampMillis: Long) {
+        prefs.edit {
+            putLong(KEY_LAST_UPDATE_CHECK_MILLIS, timestampMillis)
+        }
+    }
+
     fun isTrendsRangeExpanded(): Boolean {
         return prefs.getBoolean(KEY_TRENDS_RANGE_EXPANDED, true)
     }
@@ -304,6 +314,7 @@ class FeelLogRepository private constructor(
         private const val KEY_EMOTION_SORT_MODE = "emotion_sort_mode"
         private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
+        private const val KEY_LAST_UPDATE_CHECK_MILLIS = "last_update_check_millis"
         private const val KEY_TRENDS_RANGE_EXPANDED = "trends_range_expanded"
         private const val MILLIS_PER_MINUTE = 60_000L
 

@@ -253,6 +253,9 @@ class MainActivity : ComponentActivity() {
         if (::remindersViewModel.isInitialized) {
             refreshReminderPermissions()
         }
+        if (::homeViewModel.isInitialized) {
+            homeViewModel.checkForUpdatesIfDue()
+        }
     }
 
     private fun handleLaunchIntent(intent: Intent?, fromNewIntent: Boolean) {

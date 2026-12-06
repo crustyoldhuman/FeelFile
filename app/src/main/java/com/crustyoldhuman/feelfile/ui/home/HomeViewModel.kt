@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
 import com.crustyoldhuman.feelfile.data.GitHubUpdateChecker
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,12 +24,20 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    init {
-        checkForUpdates()
-    }
+    private var updateCheckJob: Job? = null
 
-    private fun checkForUpdates() {
-        viewModelScope.launch {
+    fun checkForUpdatesIfDue() {
+        if (updateCheckJob?.isActive == true) return
+        val nowMillis = System.currentTimeMillis()
+        val lastCheckMillis = repository.getLastUpdateCheckTimeMillis()
+        if (lastCheckMillis > 0L &&
+            nowMillis >= lastCheckMillis &&
+            nowMillis - lastCheckMillis < UPDATE_CHECK_INTERVAL_MILLIS
+        ) {
+            return
+        }
+        repository.setLastUpdateCheckTimeMillis(nowMillis)
+        updateCheckJob = viewModelScope.launch {
             val update = updateChecker.checkForUpdate(currentVersionName) ?: return@launch
             val dismissedVersion = repository.getDismissedUpdateVersion()
             _uiState.update {
@@ -128,6 +137,8 @@ class HomeViewModel(
     }
 
     companion object {
+        private const val UPDATE_CHECK_INTERVAL_MILLIS = 24L * 60L * 60L * 1_000L
+
         fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
