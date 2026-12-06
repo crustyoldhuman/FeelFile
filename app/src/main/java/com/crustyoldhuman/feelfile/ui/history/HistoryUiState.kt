@@ -57,8 +57,14 @@ data class EmotionTrendItem(
     val relativeBarFraction: Float
 )
 
-data class MonthlyTrendItem(
-    val monthLabel: String,
+enum class TrendsActivityGranularity(val sectionTitle: String) {
+    WEEKLY("Weekly Activity"),
+    MONTHLY("Monthly Activity")
+}
+
+data class ActivityTrendItem(
+    val periodKey: String,
+    val periodLabel: String,
     val entryCount: Int,
     val totalFeels: Int,
     val positiveCount: Int,
@@ -73,11 +79,11 @@ data class HistoryTrendsData(
     val totalFeelsLogged: Int,
     val averageFeelsPerEntry: Double,
     val categoryStats: List<CategoryTrendStat>,
-    val dominantCategory: CategoryTrendStat?,
     val positiveToNegativeRatio: String,
     val positiveToNeutralRatio: String,
     val emotionFrequencies: List<EmotionTrendItem>,
-    val monthlyBreakdown: List<MonthlyTrendItem>
+    val activityGranularity: TrendsActivityGranularity,
+    val activityBreakdown: List<ActivityTrendItem>
 )
 
 data class HistoryImportPreview(
@@ -106,6 +112,9 @@ data class HistoryUiState(
     val activeTrendsDatePicker: TrendsDatePickerTarget? = null,
     val trendsErrorMessage: String? = null,
     val trendsData: HistoryTrendsData? = null,
+    val isTrendsRangeExpanded: Boolean = true,
+    val isTrendsActivityExpanded: Boolean = true,
+    val isTrendsEmotionFrequencyExpanded: Boolean = true,
     val isExportDialogVisible: Boolean = false,
     val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
     val exportAmountText: String = "1",

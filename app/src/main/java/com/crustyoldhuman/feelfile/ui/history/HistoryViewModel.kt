@@ -35,6 +35,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.round
@@ -56,6 +57,9 @@ class HistoryViewModel(
         val trendsEndDate: LocalDate = LocalDate.now(),
         val activeTrendsDatePicker: TrendsDatePickerTarget? = null,
         val trendsErrorMessage: String? = null,
+        val isTrendsRangeExpanded: Boolean = true,
+        val isTrendsActivityExpanded: Boolean = true,
+        val isTrendsEmotionFrequencyExpanded: Boolean = true,
         val isExportDialogVisible: Boolean = false,
         val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
         val exportAmountText: String = "1",
@@ -78,7 +82,11 @@ class HistoryViewModel(
 
     private val expandedMonthKeys = MutableStateFlow(setOf(YearMonth.now().toString()))
     private val expandedEntryIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val uiControls = MutableStateFlow(HistoryUiControls())
+    private val uiControls = MutableStateFlow(
+        HistoryUiControls(
+            isTrendsRangeExpanded = repository.isTrendsRangeExpanded()
+        )
+    )
     private var stagedExportHtml: String? = null
     private var stagedImportResult: HtmlImportParseResult.Success? = null
     private var skipDeleteConfirmation: Boolean = repository.shouldSkipDeleteConfirmation()
@@ -219,6 +227,9 @@ class HistoryViewModel(
             activeTrendsDatePicker = controls.activeTrendsDatePicker,
             trendsErrorMessage = controls.trendsErrorMessage,
             trendsData = trendsData,
+            isTrendsRangeExpanded = controls.isTrendsRangeExpanded,
+            isTrendsActivityExpanded = controls.isTrendsActivityExpanded,
+            isTrendsEmotionFrequencyExpanded = controls.isTrendsEmotionFrequencyExpanded,
             isExportDialogVisible = controls.isExportDialogVisible,
             exportUnit = controls.exportUnit,
             exportAmountText = controls.exportAmountText,
@@ -246,6 +257,12 @@ class HistoryViewModel(
     fun resetExpandedState() {
         expandedMonthKeys.value = setOf(YearMonth.now().toString())
         expandedEntryIds.value = emptySet()
+        uiControls.update {
+            it.copy(
+                isTrendsActivityExpanded = true,
+                isTrendsEmotionFrequencyExpanded = true
+            )
+        }
     }
 
     fun onToggleMonthExpand(yearMonthKey: String) {
@@ -399,6 +416,28 @@ class HistoryViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun onToggleTrendsRangeExpand() {
+        var nextExpanded = true
+        uiControls.update { current ->
+            nextExpanded = !current.isTrendsRangeExpanded
+            current.copy(
+                isTrendsRangeExpanded = nextExpanded,
+                activeTrendsDatePicker = if (nextExpanded) current.activeTrendsDatePicker else null
+            )
+        }
+        repository.setTrendsRangeExpanded(nextExpanded)
+    }
+
+    fun onToggleTrendsActivityExpand() {
+        uiControls.update { it.copy(isTrendsActivityExpanded = !it.isTrendsActivityExpanded) }
+    }
+
+    fun onToggleTrendsEmotionFrequencyExpand() {
+        uiControls.update {
+            it.copy(isTrendsEmotionFrequencyExpanded = !it.isTrendsEmotionFrequencyExpanded)
         }
     }
 
@@ -874,10 +913,16 @@ class HistoryViewModel(
             unit.pluralLabel.lowercase(Locale.US)
         }
         val rangeLabel = "Last $amount $unitWord"
+        val activityGranularity = if (unit == ExportRangeUnit.WEEKS) {
+            TrendsActivityGranularity.WEEKLY
+        } else {
+            TrendsActivityGranularity.MONTHLY
+        }
 
         return buildTrendsData(
             filtered = filtered,
             rangeLabel = rangeLabel,
+            activityGranularity = activityGranularity,
             zoneId = zoneId,
             locale = locale
         )
@@ -914,6 +959,7 @@ class HistoryViewModel(
         return buildTrendsData(
             filtered = filtered,
             rangeLabel = rangeLabel,
+            activityGranularity = TrendsActivityGranularity.MONTHLY,
             zoneId = zoneId,
             locale = locale
         )
@@ -922,6 +968,7 @@ class HistoryViewModel(
     private fun buildTrendsData(
         filtered: List<FeelEntry>,
         rangeLabel: String,
+        activityGranularity: TrendsActivityGranularity,
         zoneId: ZoneId,
         locale: Locale
     ): HistoryTrendsData {
@@ -933,16 +980,15 @@ class HistoryViewModel(
                 totalFeelsLogged = 0,
                 averageFeelsPerEntry = 0.0,
                 categoryStats = EmotionCategory.entries.map { CategoryTrendStat(it, 0, 0.0) },
-                dominantCategory = null,
                 positiveToNegativeRatio = "—",
                 positiveToNeutralRatio = "—",
                 emotionFrequencies = emptyList(),
-                monthlyBreakdown = emptyList()
+                activityGranularity = activityGranularity,
+                activityBreakdown = emptyList()
             )
         }
 
         val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
-        val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
 
         val resolvedEntries = filtered.map { entry ->
             val zonedTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
@@ -977,10 +1023,6 @@ class HistoryViewModel(
             )
         }
 
-        val dominantCategory = categoryStats
-            .maxByOrNull { it.count }
-            ?.takeIf { it.count > 0 }
-
         val positiveCount = categoryCounts[EmotionCategory.POSITIVE] ?: 0
         val neutralCount = categoryCounts[EmotionCategory.NEUTRAL] ?: 0
         val negativeCount = categoryCounts[EmotionCategory.NEGATIVE] ?: 0
@@ -1002,33 +1044,41 @@ class HistoryViewModel(
             )
         }
 
-        val entriesByMonth = linkedMapOf<YearMonth, MutableList<List<Emotion>>>()
-        resolvedEntries.forEach { (_, zonedTime, emotions) ->
-            val yearMonth = YearMonth.from(zonedTime)
-            entriesByMonth.getOrPut(yearMonth) { mutableListOf() }.add(emotions)
-        }
-
-        val monthlyBreakdown = entriesByMonth.map { (yearMonth, monthEmotionLists) ->
-            var monthPositive = 0
-            var monthNeutral = 0
-            var monthNegative = 0
-            monthEmotionLists.forEach { emotions ->
-                emotions.forEach { emotion ->
-                    when (emotion.category) {
-                        EmotionCategory.POSITIVE -> monthPositive++
-                        EmotionCategory.NEUTRAL -> monthNeutral++
-                        EmotionCategory.NEGATIVE -> monthNegative++
-                    }
+        val activityBreakdown = when (activityGranularity) {
+            TrendsActivityGranularity.WEEKLY -> {
+                val firstDayOfWeek = WeekFields.of(locale).firstDayOfWeek
+                val weekDateFormatter = DateTimeFormatter.ofPattern(WEEK_DATE_PATTERN, locale)
+                val entriesByWeek = linkedMapOf<LocalDate, MutableList<List<Emotion>>>()
+                resolvedEntries.forEach { (_, zonedTime, emotions) ->
+                    val weekStart = zonedTime.toLocalDate()
+                        .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+                    entriesByWeek.getOrPut(weekStart) { mutableListOf() }.add(emotions)
+                }
+                entriesByWeek.map { (weekStart, weekEmotionLists) ->
+                    val weekEnd = weekStart.plusDays(6)
+                    buildActivityTrendItem(
+                        periodKey = weekStart.toString(),
+                        periodLabel = "${weekDateFormatter.format(weekStart)} – ${weekDateFormatter.format(weekEnd)}",
+                        emotionLists = weekEmotionLists
+                    )
                 }
             }
-            MonthlyTrendItem(
-                monthLabel = monthFormatter.format(yearMonth.atDay(1)),
-                entryCount = monthEmotionLists.size,
-                totalFeels = monthPositive + monthNeutral + monthNegative,
-                positiveCount = monthPositive,
-                neutralCount = monthNeutral,
-                negativeCount = monthNegative
-            )
+
+            TrendsActivityGranularity.MONTHLY -> {
+                val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
+                val entriesByMonth = linkedMapOf<YearMonth, MutableList<List<Emotion>>>()
+                resolvedEntries.forEach { (_, zonedTime, emotions) ->
+                    val yearMonth = YearMonth.from(zonedTime)
+                    entriesByMonth.getOrPut(yearMonth) { mutableListOf() }.add(emotions)
+                }
+                entriesByMonth.map { (yearMonth, monthEmotionLists) ->
+                    buildActivityTrendItem(
+                        periodKey = yearMonth.toString(),
+                        periodLabel = monthFormatter.format(yearMonth.atDay(1)),
+                        emotionLists = monthEmotionLists
+                    )
+                }
+            }
         }
 
         return HistoryTrendsData(
@@ -1038,11 +1088,39 @@ class HistoryViewModel(
             totalFeelsLogged = totalFeelsLogged,
             averageFeelsPerEntry = totalFeelsLogged.toDouble() / totalEntries.toDouble(),
             categoryStats = categoryStats,
-            dominantCategory = dominantCategory,
             positiveToNegativeRatio = formatRatio(positiveCount, negativeCount, locale),
             positiveToNeutralRatio = formatRatio(positiveCount, neutralCount, locale),
             emotionFrequencies = emotionFrequencies,
-            monthlyBreakdown = monthlyBreakdown
+            activityGranularity = activityGranularity,
+            activityBreakdown = activityBreakdown
+        )
+    }
+
+    private fun buildActivityTrendItem(
+        periodKey: String,
+        periodLabel: String,
+        emotionLists: List<List<Emotion>>
+    ): ActivityTrendItem {
+        var positiveCount = 0
+        var neutralCount = 0
+        var negativeCount = 0
+        emotionLists.forEach { emotions ->
+            emotions.forEach { emotion ->
+                when (emotion.category) {
+                    EmotionCategory.POSITIVE -> positiveCount++
+                    EmotionCategory.NEUTRAL -> neutralCount++
+                    EmotionCategory.NEGATIVE -> negativeCount++
+                }
+            }
+        }
+        return ActivityTrendItem(
+            periodKey = periodKey,
+            periodLabel = periodLabel,
+            entryCount = emotionLists.size,
+            totalFeels = positiveCount + neutralCount + negativeCount,
+            positiveCount = positiveCount,
+            neutralCount = neutralCount,
+            negativeCount = negativeCount
         )
     }
 
@@ -1069,6 +1147,7 @@ class HistoryViewModel(
     companion object {
         private const val DATE_TIME_PATTERN = "EEEE, MMM d, yyyy • h:mm a"
         private const val SPAN_DATE_PATTERN = "MMM d, yyyy"
+        private const val WEEK_DATE_PATTERN = "dd/MM/yyyy"
         private const val MONTH_HEADER_PATTERN = "MMMM yyyy"
         private const val MONTH_GROUP_HEADER_PATTERN = "MMMM - yyyy"
         const val MAX_EXPORT_WEEKS = 4

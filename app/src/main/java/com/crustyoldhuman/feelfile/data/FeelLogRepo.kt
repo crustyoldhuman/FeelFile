@@ -239,6 +239,16 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun isTrendsRangeExpanded(): Boolean {
+        return prefs.getBoolean(KEY_TRENDS_RANGE_EXPANDED, true)
+    }
+
+    fun setTrendsRangeExpanded(expanded: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_TRENDS_RANGE_EXPANDED, expanded)
+        }
+    }
+
     suspend fun loadReminders() {
         val loaded = withContext(Dispatchers.IO) {
             dbHelper.getAllReminders()
@@ -294,6 +304,7 @@ class FeelLogRepository private constructor(
         private const val KEY_EMOTION_SORT_MODE = "emotion_sort_mode"
         private const val KEY_SELECTED_REMINDER_DAYS = "selected_reminder_days"
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
+        private const val KEY_TRENDS_RANGE_EXPANDED = "trends_range_expanded"
         private const val MILLIS_PER_MINUTE = 60_000L
 
         internal fun partitionNewEntries(

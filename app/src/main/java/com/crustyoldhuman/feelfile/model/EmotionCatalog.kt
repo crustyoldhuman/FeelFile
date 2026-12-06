@@ -133,7 +133,8 @@ object EmotionCatalog {
                 Emotion("anxious", "Anxious", R.drawable.emo_anxious, EmotionCategory.NEGATIVE),
                 Emotion("stressed", "Stressed", R.drawable.emo_stressed, EmotionCategory.NEGATIVE),
                 Emotion("overwhelmed", "Overwhelmed", R.drawable.emo_overwhelmed, EmotionCategory.NEGATIVE),
-                Emotion("restless", "Restless", R.drawable.emo_restless, EmotionCategory.NEGATIVE)
+                Emotion("restless", "Restless", R.drawable.emo_restless, EmotionCategory.NEGATIVE),
+                Emotion("concerned", "Concerned", R.drawable.emo_worried, EmotionCategory.NEGATIVE)
             ),
             listOf(
                 Emotion("insecure", "Insecure", R.drawable.emo_insecure, EmotionCategory.NEGATIVE),

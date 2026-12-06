@@ -89,8 +89,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -305,6 +307,9 @@ fun HistoryScreen(
     onOpenTrendsDatePicker: (TrendsDatePickerTarget) -> Unit,
     onTrendsDateSelected: (TrendsDatePickerTarget, LocalDate) -> Unit,
     onDismissTrendsDatePicker: () -> Unit,
+    onToggleTrendsRangeExpand: () -> Unit,
+    onToggleTrendsActivityExpand: () -> Unit,
+    onToggleTrendsEmotionFrequencyExpand: () -> Unit,
     onOpenExportDialog: () -> Unit,
     onDismissExportDialog: () -> Unit,
     onExportUnitSelect: (ExportRangeUnit) -> Unit,
@@ -971,10 +976,16 @@ fun HistoryScreen(
                         endDate = uiState.trendsEndDate,
                         errorMessage = uiState.trendsErrorMessage,
                         trendsData = uiState.trendsData,
+                        isRangeExpanded = uiState.isTrendsRangeExpanded,
+                        isActivityExpanded = uiState.isTrendsActivityExpanded,
+                        isEmotionFrequencyExpanded = uiState.isTrendsEmotionFrequencyExpanded,
                         onRangeModeSelect = onTrendsRangeModeSelect,
                         onAmountTextChange = onTrendsAmountTextChange,
                         onAmountStep = onTrendsAmountStep,
-                        onOpenDatePicker = onOpenTrendsDatePicker
+                        onOpenDatePicker = onOpenTrendsDatePicker,
+                        onToggleRangeExpand = onToggleTrendsRangeExpand,
+                        onToggleActivityExpand = onToggleTrendsActivityExpand,
+                        onToggleEmotionFrequencyExpand = onToggleTrendsEmotionFrequencyExpand
                     )
                 }
             }
@@ -1350,6 +1361,7 @@ private fun categoryVisualColors(category: EmotionCategory): CategoryVisualColor
 }
 
 private enum class LazyCardSlicePosition {
+    SINGLE,
     TOP,
     MIDDLE,
     BOTTOM
@@ -1365,6 +1377,7 @@ private fun LazyCardSlice(
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val cornerRadius = 12.dp
     val shape = when (position) {
+        LazyCardSlicePosition.SINGLE -> RoundedCornerShape(cornerRadius)
         LazyCardSlicePosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
         LazyCardSlicePosition.MIDDLE -> RectangleShape
         LazyCardSlicePosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
@@ -1384,6 +1397,19 @@ private fun LazyCardSlice(
                 val r = halfStroke + arcR
 
                 when (position) {
+                    LazyCardSlicePosition.SINGLE -> {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = Offset(halfStroke, halfStroke),
+                            size = Size(
+                                width = (size.width - strokeWidth).coerceAtLeast(0f),
+                                height = (size.height - strokeWidth).coerceAtLeast(0f)
+                            ),
+                            cornerRadius = CornerRadius(arcR, arcR),
+                            style = Stroke(width = strokeWidth)
+                        )
+                    }
+
                     LazyCardSlicePosition.TOP -> {
                         val path = Path().apply {
                             moveTo(halfStroke, size.height)
@@ -1481,24 +1507,43 @@ private fun HistoryTrendsContent(
     endDate: LocalDate,
     errorMessage: String?,
     trendsData: HistoryTrendsData?,
+    isRangeExpanded: Boolean,
+    isActivityExpanded: Boolean,
+    isEmotionFrequencyExpanded: Boolean,
     onRangeModeSelect: (TrendsRangeMode) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
     onOpenDatePicker: (TrendsDatePickerTarget) -> Unit,
+    onToggleRangeExpand: () -> Unit,
+    onToggleActivityExpand: () -> Unit,
+    onToggleEmotionFrequencyExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardColors = FeelFileCardDefaults.outlinedCardColors()
-    val freqCount = trendsData?.emotionFrequencies?.size ?: 0
+    val itemFadeInSpec = remember { tween<Float>(durationMillis = 220) }
+    val itemFadeOutSpec = remember { tween<Float>(durationMillis = 160) }
+    val itemPlacementSpec = remember {
+        spring(
+            stiffness = Spring.StiffnessMediumLow,
+            visibilityThreshold = IntOffset.VisibilityThreshold
+        )
+    }
+    val activityCount = trendsData?.activityBreakdown?.size ?: 0
+    val activityVisibleItemCount = if (activityCount > 0) {
+        1 + if (isActivityExpanded) activityCount else 0
+    } else {
+        0
+    }
+    val activityGroupIndex = 3
+    val freqGroupIndex = if (activityCount > 0) 4 else 3
     val firstAnimatedGroupIndex = remember {
         val firstVisibleItem = listState.firstVisibleItemIndex
         when {
             firstVisibleItem <= 2 -> firstVisibleItem
-            freqCount > 0 && firstVisibleItem <= 3 + freqCount -> 3
-            freqCount > 0 -> 4
-            else -> 3
+            activityVisibleItemCount > 0 && firstVisibleItem < 3 + activityVisibleItemCount -> activityGroupIndex
+            else -> freqGroupIndex
         }
     }
-    val monthlyGroupIndex = if (freqCount > 0) 4 else 3
 
     LazyColumn(
         state = listState,
@@ -1512,6 +1557,8 @@ private fun HistoryTrendsContent(
                 startDate = startDate,
                 endDate = endDate,
                 errorMessage = errorMessage,
+                isExpanded = isRangeExpanded,
+                onToggleExpand = onToggleRangeExpand,
                 onRangeModeSelect = onRangeModeSelect,
                 onAmountTextChange = onAmountTextChange,
                 onAmountStep = onAmountStep,
@@ -1535,6 +1582,11 @@ private fun HistoryTrendsContent(
                     OutlinedCard(
                         colors = cardColors,
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = itemFadeInSpec,
+                                placementSpec = itemPlacementSpec,
+                                fadeOutSpec = itemFadeOutSpec
+                            )
                             .staggeredRiseEntrance(entranceState, 1 - firstAnimatedGroupIndex)
                             .fillMaxWidth()
                             .padding(top = 12.dp)
@@ -1553,6 +1605,11 @@ private fun HistoryTrendsContent(
                         trendsData = trendsData,
                         cardColors = cardColors,
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = itemFadeInSpec,
+                                placementSpec = itemPlacementSpec,
+                                fadeOutSpec = itemFadeOutSpec
+                            )
                             .staggeredRiseEntrance(entranceState, 1 - firstAnimatedGroupIndex)
                             .padding(top = 12.dp)
                     )
@@ -1563,111 +1620,161 @@ private fun HistoryTrendsContent(
                         trendsData = trendsData,
                         cardColors = cardColors,
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = itemFadeInSpec,
+                                placementSpec = itemPlacementSpec,
+                                fadeOutSpec = itemFadeOutSpec
+                            )
                             .staggeredRiseEntrance(entranceState, 2 - firstAnimatedGroupIndex)
                             .padding(top = 12.dp)
                     )
                 }
 
+                if (trendsData.activityBreakdown.isNotEmpty()) {
+                    val activitySliceEntrance = Modifier.staggeredRiseEntrance(
+                        state = entranceState,
+                        staggerIndex = activityGroupIndex - firstAnimatedGroupIndex,
+                        animateVerticalScale = false
+                    )
+                    val activityUnitCount = trendsData.activityBreakdown.size
+                    val activityCountLabel = when (trendsData.activityGranularity) {
+                        TrendsActivityGranularity.WEEKLY -> {
+                            if (activityUnitCount == 1) "1 week" else "$activityUnitCount weeks"
+                        }
+                        TrendsActivityGranularity.MONTHLY -> {
+                            if (activityUnitCount == 1) "1 month" else "$activityUnitCount months"
+                        }
+                    }
+                    item(
+                        key = "trends_activity_breakdown_header",
+                        contentType = "trends_section_header"
+                    ) {
+                        LazyCardSlice(
+                            position = if (isActivityExpanded) {
+                                LazyCardSlicePosition.TOP
+                            } else {
+                                LazyCardSlicePosition.SINGLE
+                            },
+                            cardColors = cardColors,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = itemFadeInSpec,
+                                    placementSpec = itemPlacementSpec,
+                                    fadeOutSpec = itemFadeOutSpec
+                                )
+                                .then(activitySliceEntrance)
+                                .padding(top = 12.dp)
+                        ) {
+                            TrendsCollapsibleSectionHeader(
+                                title = trendsData.activityGranularity.sectionTitle,
+                                countLabel = activityCountLabel,
+                                isExpanded = isActivityExpanded,
+                                onClick = onToggleActivityExpand
+                            )
+                        }
+                    }
+
+                    if (isActivityExpanded) {
+                        val lastActivityIndex = trendsData.activityBreakdown.lastIndex
+                        itemsIndexed(
+                            items = trendsData.activityBreakdown,
+                            key = { _, item -> "activity_${trendsData.activityGranularity.name}_${item.periodKey}" },
+                            contentType = { _, _ -> "trends_activity_row" }
+                        ) { index, period ->
+                            val isLast = index == lastActivityIndex
+                            LazyCardSlice(
+                                position = if (isLast) {
+                                    LazyCardSlicePosition.BOTTOM
+                                } else {
+                                    LazyCardSlicePosition.MIDDLE
+                                },
+                                cardColors = cardColors,
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = itemFadeInSpec,
+                                        placementSpec = itemPlacementSpec,
+                                        fadeOutSpec = itemFadeOutSpec
+                                    )
+                                    .then(activitySliceEntrance)
+                            ) {
+                                TrendsActivityBreakdownRow(
+                                    period = period,
+                                    isLast = isLast
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (trendsData.emotionFrequencies.isNotEmpty()) {
                     val freqSliceEntrance = Modifier.staggeredRiseEntrance(
                         state = entranceState,
-                        staggerIndex = 3 - firstAnimatedGroupIndex,
+                        staggerIndex = freqGroupIndex - firstAnimatedGroupIndex,
                         animateVerticalScale = false
                     )
+                    val emotionCount = trendsData.emotionFrequencies.size
+                    val emotionCountLabel = if (emotionCount == 1) {
+                        "1 emotion"
+                    } else {
+                        "$emotionCount emotions"
+                    }
                     item(
                         key = "trends_emotion_frequencies_header",
                         contentType = "trends_section_header"
                     ) {
                         LazyCardSlice(
-                            position = LazyCardSlicePosition.TOP,
-                            cardColors = cardColors,
-                            modifier = freqSliceEntrance.padding(top = 12.dp)
-                        ) {
-                            Text(
-                                text = "Emotion Frequency",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    top = 16.dp,
-                                    end = 16.dp,
-                                    bottom = 12.dp
-                                )
-                            )
-                        }
-                    }
-
-                    val lastFreqIndex = trendsData.emotionFrequencies.lastIndex
-                    itemsIndexed(
-                        items = trendsData.emotionFrequencies,
-                        key = { _, item -> "freq_${item.emotion.id}" },
-                        contentType = { _, _ -> "trends_emotion_frequency_row" }
-                    ) { index, item ->
-                        val isLast = index == lastFreqIndex
-                        LazyCardSlice(
-                            position = if (isLast) {
-                                LazyCardSlicePosition.BOTTOM
+                            position = if (isEmotionFrequencyExpanded) {
+                                LazyCardSlicePosition.TOP
                             } else {
-                                LazyCardSlicePosition.MIDDLE
+                                LazyCardSlicePosition.SINGLE
                             },
                             cardColors = cardColors,
-                            modifier = freqSliceEntrance
-                        ) {
-                            TrendsEmotionFrequencyRow(
-                                item = item,
-                                isLast = isLast
-                            )
-                        }
-                    }
-                }
-
-                if (trendsData.monthlyBreakdown.isNotEmpty()) {
-                    val monthlySliceEntrance = Modifier.staggeredRiseEntrance(
-                        state = entranceState,
-                        staggerIndex = monthlyGroupIndex - firstAnimatedGroupIndex,
-                        animateVerticalScale = false
-                    )
-                    item(
-                        key = "trends_monthly_breakdown_header",
-                        contentType = "trends_section_header"
-                    ) {
-                        LazyCardSlice(
-                            position = LazyCardSlicePosition.TOP,
-                            cardColors = cardColors,
-                            modifier = monthlySliceEntrance.padding(top = 12.dp)
-                        ) {
-                            Text(
-                                text = "Monthly Activity",
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    top = 16.dp,
-                                    end = 16.dp,
-                                    bottom = 12.dp
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = itemFadeInSpec,
+                                    placementSpec = itemPlacementSpec,
+                                    fadeOutSpec = itemFadeOutSpec
                                 )
+                                .then(freqSliceEntrance)
+                                .padding(top = 12.dp)
+                        ) {
+                            TrendsCollapsibleSectionHeader(
+                                title = "Emotion Frequency",
+                                countLabel = emotionCountLabel,
+                                isExpanded = isEmotionFrequencyExpanded,
+                                onClick = onToggleEmotionFrequencyExpand
                             )
                         }
                     }
 
-                    val lastMonthIndex = trendsData.monthlyBreakdown.lastIndex
-                    itemsIndexed(
-                        items = trendsData.monthlyBreakdown,
-                        key = { _, item -> "month_${item.monthLabel}" },
-                        contentType = { _, _ -> "trends_monthly_row" }
-                    ) { index, month ->
-                        val isLast = index == lastMonthIndex
-                        LazyCardSlice(
-                            position = if (isLast) {
-                                LazyCardSlicePosition.BOTTOM
-                            } else {
-                                LazyCardSlicePosition.MIDDLE
-                            },
-                            cardColors = cardColors,
-                            modifier = monthlySliceEntrance
-                        ) {
-                            TrendsMonthlyBreakdownRow(
-                                month = month,
-                                isLast = isLast
-                            )
+                    if (isEmotionFrequencyExpanded) {
+                        val lastFreqIndex = trendsData.emotionFrequencies.lastIndex
+                        itemsIndexed(
+                            items = trendsData.emotionFrequencies,
+                            key = { _, item -> "freq_${item.emotion.id}" },
+                            contentType = { _, _ -> "trends_emotion_frequency_row" }
+                        ) { index, item ->
+                            val isLast = index == lastFreqIndex
+                            LazyCardSlice(
+                                position = if (isLast) {
+                                    LazyCardSlicePosition.BOTTOM
+                                } else {
+                                    LazyCardSlicePosition.MIDDLE
+                                },
+                                cardColors = cardColors,
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = itemFadeInSpec,
+                                        placementSpec = itemPlacementSpec,
+                                        fadeOutSpec = itemFadeOutSpec
+                                    )
+                                    .then(freqSliceEntrance)
+                            ) {
+                                TrendsEmotionFrequencyRow(
+                                    item = item,
+                                    isLast = isLast
+                                )
+                            }
                         }
                     }
                 }
@@ -1683,6 +1790,8 @@ private fun TrendsRangeSelectorCard(
     startDate: LocalDate,
     endDate: LocalDate,
     errorMessage: String?,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onRangeModeSelect: (TrendsRangeMode) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
@@ -1703,149 +1812,204 @@ private fun TrendsRangeSelectorCard(
     val endDateText = remember(endDate) { dateFormatter.format(endDate) }
     val fieldColor = MaterialTheme.colorScheme.onSurface
     val fieldBorderColor = trendsFieldBorderColor()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "trends_range_chevron_rotation"
+    )
+    val collapsedRangeSummary = when (rangeMode) {
+        TrendsRangeMode.RANGE -> {
+            if (startDate == endDate) startDateText else "$startDateText – $endDateText"
+        }
+        TrendsRangeMode.WEEKS -> {
+            val amount = parsedAmount ?: 1
+            if (amount == 1) "Last 1 week" else "Last $amount weeks"
+        }
+        TrendsRangeMode.MONTHS -> {
+            val amount = parsedAmount ?: 1
+            if (amount == 1) "Last 1 month" else "Last $amount months"
+        }
+    }
 
     OutlinedCard(
         colors = cardColors,
         border = BorderStroke(1.dp, historyMonthBorderColor()),
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Time Range",
-                style = MaterialTheme.typography.titleSmall
-            )
-
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onToggleExpand)
+                    .padding(
+                        start = 16.dp,
+                        top = 14.dp,
+                        end = 16.dp,
+                        bottom = if (isExpanded) 10.dp else 14.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                TrendsRangeMode.entries.forEach { option ->
-                    val isSelected = rangeMode == option
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onRangeModeSelect(option) },
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isSelected,
-                            selectedBorderColor = fieldBorderColor,
-                            selectedBorderWidth = 1.dp
-                        ),
-                        label = {
-                            Text(
-                                text = option.label,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
+                Text(
+                    text = "Time Range",
+                    style = MaterialTheme.typography.titleSmall
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!isExpanded) {
+                        Text(
+                            text = collapsedRangeSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                    }
+                    Text(
+                        text = "▼",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
                     )
                 }
             }
 
-            if (rangeMode == TrendsRangeMode.RANGE) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            AnimatedVisibility(visible = isExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    TrendsDateField(
-                        label = "Start Date",
-                        formattedDate = startDateText,
-                        onClick = { onOpenDatePicker(TrendsDatePickerTarget.START) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    TrendsDateField(
-                        label = "End Date",
-                        formattedDate = endDateText,
-                        onClick = { onOpenDatePicker(TrendsDatePickerTarget.END) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onAmountStep(-1) },
-                        enabled = canDecrement,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = fieldColor
-                        ),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canDecrement) {
-                                fieldBorderColor
-                            } else {
-                                fieldBorderColor.copy(alpha = 0.38f)
-                            }
-                        ),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(44.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(text = "−")
-                    }
-
-                    OutlinedTextField(
-                        value = amountText,
-                        onValueChange = onAmountTextChange,
-                        singleLine = true,
-                        isError = errorMessage != null,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = fieldColor,
-                            unfocusedTextColor = fieldColor,
-                            focusedBorderColor = fieldBorderColor,
-                            unfocusedBorderColor = fieldBorderColor,
-                            focusedLabelColor = fieldColor,
-                            unfocusedLabelColor = fieldColor,
-                            cursorColor = fieldColor
-                        ),
-                        label = {
-                            Text(
-                                text = if (rangeMode == TrendsRangeMode.WEEKS) {
-                                    "Weeks (1–${HistoryViewModel.MAX_EXPORT_WEEKS})"
-                                } else {
-                                    "Months"
-                                }
+                        TrendsRangeMode.entries.forEach { option ->
+                            val isSelected = rangeMode == option
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onRangeModeSelect(option) },
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = isSelected,
+                                    selectedBorderColor = fieldBorderColor,
+                                    selectedBorderWidth = 1.dp
+                                ),
+                                label = {
+                                    Text(
+                                        text = option.label,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
                             )
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    OutlinedButton(
-                        onClick = { onAmountStep(1) },
-                        enabled = canIncrement,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = fieldColor
-                        ),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (canIncrement) {
-                                fieldBorderColor
-                            } else {
-                                fieldBorderColor.copy(alpha = 0.38f)
-                            }
-                        ),
-                        contentPadding = PaddingValues(0.dp),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Text(text = "+")
+                        }
                     }
-                }
 
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
+                    if (rangeMode == TrendsRangeMode.RANGE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TrendsDateField(
+                                label = "Start Date",
+                                formattedDate = startDateText,
+                                onClick = { onOpenDatePicker(TrendsDatePickerTarget.START) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            TrendsDateField(
+                                label = "End Date",
+                                formattedDate = endDateText,
+                                onClick = { onOpenDatePicker(TrendsDatePickerTarget.END) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onAmountStep(-1) },
+                                enabled = canDecrement,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = fieldColor
+                                ),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (canDecrement) {
+                                        fieldBorderColor
+                                    } else {
+                                        fieldBorderColor.copy(alpha = 0.38f)
+                                    }
+                                ),
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Text(text = "−")
+                            }
+
+                            OutlinedTextField(
+                                value = amountText,
+                                onValueChange = onAmountTextChange,
+                                singleLine = true,
+                                isError = errorMessage != null,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = fieldColor,
+                                    unfocusedTextColor = fieldColor,
+                                    focusedBorderColor = fieldBorderColor,
+                                    unfocusedBorderColor = fieldBorderColor,
+                                    focusedLabelColor = fieldColor,
+                                    unfocusedLabelColor = fieldColor,
+                                    cursorColor = fieldColor
+                                ),
+                                label = {
+                                    Text(
+                                        text = if (rangeMode == TrendsRangeMode.WEEKS) {
+                                            "Weeks (1–${HistoryViewModel.MAX_EXPORT_WEEKS})"
+                                        } else {
+                                            "Months"
+                                        }
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            OutlinedButton(
+                                onClick = { onAmountStep(1) },
+                                enabled = canIncrement,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = fieldColor
+                                ),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (canIncrement) {
+                                        fieldBorderColor
+                                    } else {
+                                        fieldBorderColor.copy(alpha = 0.38f)
+                                    }
+                                ),
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Text(text = "+")
+                            }
+                        }
+
+                        if (errorMessage != null) {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2134,15 +2298,6 @@ private fun TrendsMoodBalanceCard(
                     modifier = Modifier.weight(1f)
                 )
             }
-
-            trendsData.dominantCategory?.let { dominant ->
-                val pctText = String.format(locale, "%.1f%%", dominant.percentage)
-                Text(
-                    text = "Most frequent category: ${dominant.category.displayName} ($pctText of logged feels)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         }
     }
 }
@@ -2192,6 +2347,57 @@ private fun StackedCategoryBar(
                         .background(negativeVisual.barFill)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun TrendsCollapsibleSectionHeader(
+    title: String,
+    countLabel: String,
+    isExpanded: Boolean,
+    onClick: () -> Unit
+) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "trends_section_chevron_rotation"
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = if (isExpanded) 12.dp else 16.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f)
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = countLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "▼",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation }
+            )
         }
     }
 }
@@ -2272,12 +2478,12 @@ private fun TrendsEmotionFrequencyRow(
 }
 
 @Composable
-private fun TrendsMonthlyBreakdownRow(
-    month: MonthlyTrendItem,
+private fun TrendsActivityBreakdownRow(
+    period: ActivityTrendItem,
     isLast: Boolean
 ) {
-    val entryLabel = if (month.entryCount == 1) "1 entry" else "${month.entryCount} entries"
-    val feelLabel = if (month.totalFeels == 1) "1 feel" else "${month.totalFeels} feels"
+    val entryLabel = if (period.entryCount == 1) "1 entry" else "${period.entryCount} entries"
+    val feelLabel = if (period.totalFeels == 1) "1 feel" else "${period.totalFeels} feels"
 
     Column(
         modifier = Modifier
@@ -2290,12 +2496,14 @@ private fun TrendsMonthlyBreakdownRow(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = month.monthLabel,
+                    text = period.periodLabel,
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.alignByBaseline()
+                    modifier = Modifier
+                        .weight(1f)
+                        .alignByBaseline()
                 )
                 Text(
                     text = "$entryLabel • $feelLabel",
@@ -2306,9 +2514,9 @@ private fun TrendsMonthlyBreakdownRow(
             }
 
             StackedCategoryBar(
-                positiveCount = month.positiveCount,
-                neutralCount = month.neutralCount,
-                negativeCount = month.negativeCount,
+                positiveCount = period.positiveCount,
+                neutralCount = period.neutralCount,
+                negativeCount = period.negativeCount,
                 height = 8.dp
             )
         }
@@ -2822,7 +3030,7 @@ private fun HistoryEntryCard(
                                 Text(
                                     text = emotion.category.displayName,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = categoryVisualColors(emotion.category).barFill
                                 )
                             }
                         }
@@ -2888,6 +3096,9 @@ private fun HistoryScreenPreview() {
             onOpenTrendsDatePicker = {},
             onTrendsDateSelected = { _, _ -> },
             onDismissTrendsDatePicker = {},
+            onToggleTrendsRangeExpand = {},
+            onToggleTrendsActivityExpand = {},
+            onToggleTrendsEmotionFrequencyExpand = {},
             onOpenExportDialog = {},
             onDismissExportDialog = {},
             onExportUnitSelect = {},
