@@ -29,6 +29,7 @@ import com.crustyoldhuman.feelfile.reminders.ReminderScheduler
 import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsScreen
 import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsViewModel
 import com.crustyoldhuman.feelfile.ui.history.HistoryScreen
+import com.crustyoldhuman.feelfile.ui.history.HistoryStatusDialog
 import com.crustyoldhuman.feelfile.ui.history.HistoryViewModel
 import com.crustyoldhuman.feelfile.ui.home.HomeDestination
 import com.crustyoldhuman.feelfile.ui.home.HomeScreen
@@ -197,7 +198,6 @@ class MainActivity : ComponentActivity() {
                             onExportAmountStep = historyViewModel::onExportAmountStepped,
                             onExportFileNameChange = historyViewModel::onExportFileNameChanged,
                             onConfirmExport = historyViewModel::onConfirmExport,
-                            onDismissExportStatus = historyViewModel::onDismissExportStatus,
                             onRequestImport = historyViewModel::onRequestImport,
                             onConfirmImport = historyViewModel::onConfirmImport,
                             onDismissImportDialog = historyViewModel::onDismissImportDialog,
@@ -231,6 +231,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 )
+
+                historyUiState.statusDialog?.let { status ->
+                    HistoryStatusDialog(
+                        status = status,
+                        onDismiss = historyViewModel::onDismissStatusDialog
+                    )
+                }
             }
         }
     }

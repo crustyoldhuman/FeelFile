@@ -95,6 +95,11 @@ data class HistoryImportPreview(
     val isLegacyFormat: Boolean
 )
 
+data class HistoryStatusDialogState(
+    val title: String,
+    val message: String
+)
+
 data class HistoryUiState(
     val selectedTab: HistoryTab = HistoryTab.ENTRIES,
     val monthGroups: List<HistoryMonthGroup> = emptyList(),
@@ -125,5 +130,5 @@ data class HistoryUiState(
     val pendingImportPicker: Boolean = false,
     val isImporting: Boolean = false,
     val pendingImportPreview: HistoryImportPreview? = null,
-    val exportStatusMessage: String? = null
+    val statusDialog: HistoryStatusDialogState? = null
 )

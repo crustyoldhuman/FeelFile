@@ -317,7 +317,6 @@ fun HistoryScreen(
     onExportAmountStep: (Int) -> Unit,
     onExportFileNameChange: (String) -> Unit,
     onConfirmExport: () -> Unit,
-    onDismissExportStatus: () -> Unit,
     onRequestImport: () -> Unit,
     onConfirmImport: () -> Unit,
     onDismissImportDialog: () -> Unit,
@@ -465,32 +464,6 @@ fun HistoryScreen(
         )
 
         HorizontalDivider()
-
-        uiState.exportStatusMessage?.let { statusMessage ->
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = statusMessage,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onDismissExportStatus) {
-                        Text(text = "Dismiss")
-                    }
-                }
-            }
-            HorizontalDivider()
-        }
 
         HorizontalPager(
             state = pagerState,
@@ -1050,6 +1023,30 @@ fun HistoryScreen(
             onDismiss = onDismissDeleteMonthDialog
         )
     }
+}
+
+@Composable
+fun HistoryStatusDialog(
+    status: HistoryStatusDialogState,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(text = status.title)
+        },
+        text = {
+            Text(
+                text = status.message,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Dismiss")
+            }
+        }
+    )
 }
 
 @Composable
@@ -3106,7 +3103,6 @@ private fun HistoryScreenPreview() {
             onExportAmountStep = {},
             onExportFileNameChange = {},
             onConfirmExport = {},
-            onDismissExportStatus = {},
             onRequestImport = {},
             onConfirmImport = {},
             onDismissImportDialog = {},

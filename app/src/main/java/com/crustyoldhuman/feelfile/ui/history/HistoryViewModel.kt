@@ -70,7 +70,7 @@ class HistoryViewModel(
         val pendingImportPicker: Boolean = false,
         val isImporting: Boolean = false,
         val pendingImportPreview: HistoryImportPreview? = null,
-        val exportStatusMessage: String? = null
+        val statusDialog: HistoryStatusDialogState? = null
     )
 
     private data class TrendsQuery(
@@ -240,7 +240,7 @@ class HistoryViewModel(
             pendingImportPicker = controls.pendingImportPicker,
             isImporting = controls.isImporting,
             pendingImportPreview = controls.pendingImportPreview,
-            exportStatusMessage = controls.exportStatusMessage
+            statusDialog = controls.statusDialog
         )
     }.stateIn(
         scope = viewModelScope,
@@ -645,7 +645,7 @@ class HistoryViewModel(
             it.copy(
                 isExporting = true,
                 exportErrorMessage = null,
-                exportStatusMessage = null
+                statusDialog = null
             )
         }
 
@@ -717,17 +717,23 @@ class HistoryViewModel(
     fun onExportCompleted(success: Boolean) {
         uiControls.update {
             it.copy(
-                exportStatusMessage = if (success) {
-                    "History exported as HTML."
+                statusDialog = if (success) {
+                    HistoryStatusDialogState(
+                        title = "Export complete!",
+                        message = "Your FeelFile.html was exported successfully."
+                    )
                 } else {
-                    "Failed to save exported HTML file."
+                    HistoryStatusDialogState(
+                        title = "Export failed",
+                        message = "Failed to save exported HTML file."
+                    )
                 }
             )
         }
     }
 
-    fun onDismissExportStatus() {
-        uiControls.update { it.copy(exportStatusMessage = null) }
+    fun onDismissStatusDialog() {
+        uiControls.update { it.copy(statusDialog = null) }
     }
 
     fun onRequestImport() {
@@ -739,7 +745,7 @@ class HistoryViewModel(
                 pendingDeleteEntryId = null,
                 pendingDeleteMonthKey = null,
                 dontAskDeleteAgainChecked = false,
-                exportStatusMessage = null,
+                statusDialog = null,
                 pendingImportPicker = true
             )
         }
@@ -759,7 +765,10 @@ class HistoryViewModel(
             it.copy(
                 isImporting = false,
                 pendingImportPreview = null,
-                exportStatusMessage = message
+                statusDialog = HistoryStatusDialogState(
+                    title = "Import failed",
+                    message = message
+                )
             )
         }
     }
@@ -769,7 +778,7 @@ class HistoryViewModel(
         uiControls.update {
             it.copy(
                 isImporting = true,
-                exportStatusMessage = null
+                statusDialog = null
             )
         }
 
@@ -784,7 +793,10 @@ class HistoryViewModel(
                         it.copy(
                             isImporting = false,
                             pendingImportPreview = null,
-                            exportStatusMessage = parseResult.message
+                            statusDialog = HistoryStatusDialogState(
+                                title = "Import failed",
+                                message = parseResult.message
+                            )
                         )
                     }
                 }
@@ -855,6 +867,11 @@ class HistoryViewModel(
                 }
             }
 
+            val statusTitle = if (result.importedCount > 0) {
+                "Import complete!"
+            } else {
+                "Import complete"
+            }
             val statusMessage = when {
                 result.importedCount > 0 && result.duplicateCount > 0 -> {
                     val importedWord = if (result.importedCount == 1) "entry" else "entries"
@@ -876,7 +893,10 @@ class HistoryViewModel(
                 it.copy(
                     isImporting = false,
                     pendingImportPreview = null,
-                    exportStatusMessage = statusMessage
+                    statusDialog = HistoryStatusDialogState(
+                        title = statusTitle,
+                        message = statusMessage
+                    )
                 )
             }
         }
