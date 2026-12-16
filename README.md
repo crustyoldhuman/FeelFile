@@ -3,7 +3,7 @@
   FeelFile v1.2
 </h1>
 
-<p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.</p>
+<p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that. It'll look really good doing it, too.</p>
 
 <p align=center>
 <img width="200" src="https://github.com/user-attachments/assets/117b005e-cdd4-4ada-b932-e61e5a9c5ccb" />
@@ -45,7 +45,6 @@
 
 ### Check-In Reminders ("Set Reminders")
 - **Flexible Recurring Schedules:** Create multiple weekly reminders with multi-day Sun–Sat selectors, 12-hour hour/minute steppers, `:00` / `:15` / `:30` / `:45` quick presets, and AM/PM toggles.
-- **Remembered Day Defaults:** Defaults to all 7 days selected and remembers your last day selection across sessions.
 - **Individual Reminder Controls:** Toggle reminders on/off or delete them
 - **Direct-to-Logging Notifications:** Tapping a reminder notification opens FeelFile directly to the **File your Feels** screen
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
