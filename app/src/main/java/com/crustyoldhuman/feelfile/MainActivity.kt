@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
 import com.crustyoldhuman.feelfile.reminders.ReminderNotificationHelper
 import com.crustyoldhuman.feelfile.reminders.ReminderScheduler
+import com.crustyoldhuman.feelfile.ui.common.FiledEmoteBitmapCache
 import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsScreen
 import com.crustyoldhuman.feelfile.ui.filefeels.FileFeelsViewModel
 import com.crustyoldhuman.feelfile.ui.history.HistoryScreen
@@ -111,8 +112,12 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(fileFeelsUiState.isSaved) {
                     if (fileFeelsUiState.isSaved) {
+                        val savedAnimationItems = fileFeelsUiState.savedAnimationEmotions
+                        FiledEmoteBitmapCache.pinForAnimation(
+                            savedAnimationItems.map { it.iconRes }
+                        )
                         fileFeelsViewModel.onSaveHandled()
-                        homeViewModel.onNavigateHome()
+                        homeViewModel.onNavigateHomeWithFiledAnimation(savedAnimationItems)
                     }
                 }
 
@@ -129,8 +134,16 @@ class MainActivity : ComponentActivity() {
                 }
 
                 BackHandler(enabled = homeUiState.activeDestination != HomeDestination.HOME) {
-                    if (homeUiState.activeDestination == HomeDestination.HISTORY) {
-                        historyViewModel.onFinishEditing()
+                    when (homeUiState.activeDestination) {
+                        HomeDestination.FILE_FEELS -> {
+                            fileFeelsViewModel.onMenuExpandedChanged(false)
+                            fileFeelsViewModel.onDismissCustomEmotionMenu()
+                            fileFeelsViewModel.onDismissAddFeelingDialog()
+                        }
+                        HomeDestination.HISTORY -> {
+                            historyViewModel.onFinishEditing()
+                        }
+                        else -> Unit
                     }
                     homeViewModel.onNavigateHome()
                 }
@@ -154,15 +167,33 @@ class MainActivity : ComponentActivity() {
                         refreshReminderPermissions()
                         homeViewModel.onSetRemindersClicked()
                     },
+                    onFiledAnimationCompleted = homeViewModel::onFiledAnimationCompleted,
                     fileFeelsContent = { contentModifier ->
                         FileFeelsScreen(
                             uiState = fileFeelsUiState,
+                            onMenuExpandedChange = fileFeelsViewModel::onMenuExpandedChanged,
                             onToggleSortMode = fileFeelsViewModel::onSortModeToggled,
+                            onAddNewFeelingClick = fileFeelsViewModel::onAddNewFeelingClicked,
+                            onCustomEmotionLongPress = fileFeelsViewModel::onCustomEmotionLongPressed,
+                            onDismissCustomEmotionMenu = fileFeelsViewModel::onDismissCustomEmotionMenu,
+                            onEditCustomEmotionClick = fileFeelsViewModel::onEditCustomEmotionClicked,
+                            onDeleteCustomEmotionClick = fileFeelsViewModel::onDeleteCustomEmotionClicked,
+                            onDismissAddFeelingDialog = fileFeelsViewModel::onDismissAddFeelingDialog,
+                            onNewFeelingNameChange = fileFeelsViewModel::onNewFeelingNameChanged,
+                            onNewFeelingCategorySelect = fileFeelsViewModel::onNewFeelingCategorySelected,
+                            onNewFeelingIconSelect = fileFeelsViewModel::onNewFeelingIconSelected,
+                            onPickerCategoryToggle = fileFeelsViewModel::onPickerCategoryToggled,
+                            onConfirmAddFeeling = fileFeelsViewModel::onConfirmAddFeeling,
                             onCategoryToggle = fileFeelsViewModel::onCategoryToggled,
                             onEmotionToggle = fileFeelsViewModel::onEmotionToggled,
                             onClearSelection = fileFeelsViewModel::onClearSelection,
                             onSubmitFeels = fileFeelsViewModel::onSubmitFeels,
-                            onBackClick = homeViewModel::onNavigateHome,
+                            onBackClick = {
+                                fileFeelsViewModel.onMenuExpandedChanged(false)
+                                fileFeelsViewModel.onDismissCustomEmotionMenu()
+                                fileFeelsViewModel.onDismissAddFeelingDialog()
+                                homeViewModel.onNavigateHome()
+                            },
                             modifier = contentModifier
                         )
                     },
@@ -191,6 +222,7 @@ class MainActivity : ComponentActivity() {
                             onToggleTrendsRangeExpand = historyViewModel::onToggleTrendsRangeExpand,
                             onToggleTrendsActivityExpand = historyViewModel::onToggleTrendsActivityExpand,
                             onToggleTrendsEmotionFrequencyExpand = historyViewModel::onToggleTrendsEmotionFrequencyExpand,
+                            onToggleTrendsUnfeltEmotionsExpand = historyViewModel::onToggleTrendsUnfeltEmotionsExpand,
                             onOpenExportDialog = historyViewModel::onOpenExportDialog,
                             onDismissExportDialog = historyViewModel::onDismissExportDialog,
                             onExportUnitSelect = historyViewModel::onExportUnitSelected,
@@ -266,6 +298,9 @@ class MainActivity : ComponentActivity() {
 
         if (intent.getBooleanExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS, false)) {
             intent.removeExtra(ReminderNotificationHelper.EXTRA_OPEN_FILE_FEELS)
+            fileFeelsViewModel.onMenuExpandedChanged(false)
+            fileFeelsViewModel.onDismissCustomEmotionMenu()
+            fileFeelsViewModel.onDismissAddFeelingDialog()
             resetHistoryTransientUiState()
             homeViewModel.onFileFeelsClicked()
             return
@@ -275,6 +310,9 @@ class MainActivity : ComponentActivity() {
             intent.action == Intent.ACTION_MAIN &&
                     intent.hasCategory(Intent.CATEGORY_LAUNCHER)
         if (fromNewIntent && isLauncherIntent) {
+            fileFeelsViewModel.onMenuExpandedChanged(false)
+            fileFeelsViewModel.onDismissCustomEmotionMenu()
+            fileFeelsViewModel.onDismissAddFeelingDialog()
             resetHistoryTransientUiState()
             homeViewModel.onResetToHome()
         }

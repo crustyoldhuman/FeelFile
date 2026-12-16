@@ -49,16 +49,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +80,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.R
 import com.crustyoldhuman.feelfile.data.AppUpdateInfo
+import com.crustyoldhuman.feelfile.ui.common.FiledFeelsAnimationOverlay
 import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
@@ -107,23 +115,33 @@ fun HomeScreen(
     onFileFeelsClick: () -> Unit,
     onViewHistoryClick: () -> Unit,
     onSetRemindersClick: () -> Unit,
+    onFiledAnimationCompleted: (Long) -> Unit,
     fileFeelsContent: @Composable (Modifier) -> Unit,
     historyContent: @Composable (Modifier) -> Unit,
     remindersContent: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val swirlPauseController = remember { SwirlPauseController() }
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    var feelFileButtonBoundsInOverlay by remember { mutableStateOf(Rect.Zero) }
 
     CompositionLocalProvider(LocalSwirlPauseController provides swirlPauseController) {
         Box(modifier = modifier.fillMaxSize()) {
             SwirlBackground(modifier = Modifier.fillMaxSize())
 
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onBackground
-        ) { innerPadding ->
-            AnimatedContent(
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onBackground
+            ) { innerPadding ->
+                val contentInsetOffset = with(density) {
+                    Offset(
+                        x = innerPadding.calculateLeftPadding(layoutDirection).toPx(),
+                        y = innerPadding.calculateTopPadding().toPx()
+                    )
+                }
+                AnimatedContent(
                 targetState = uiState.activeDestination,
                 transitionSpec = {
                     val transition = when {
@@ -163,6 +181,10 @@ fun HomeScreen(
                             onFileFeelsClick = onFileFeelsClick,
                             onViewHistoryClick = onViewHistoryClick,
                             onSetRemindersClick = onSetRemindersClick,
+                            onFeelFileButtonBoundsChanged = { boundsInHome ->
+                                feelFileButtonBoundsInOverlay =
+                                    boundsInHome.translate(contentInsetOffset)
+                            },
                             modifier = Modifier.padding(innerPadding)
                         )
                     }
@@ -176,8 +198,17 @@ fun HomeScreen(
                         remindersContent(Modifier.padding(innerPadding))
                     }
                 }
+                }
             }
-        }
+
+            val pendingFiledAnimation = uiState.pendingFiledAnimation
+            if (uiState.activeDestination == HomeDestination.HOME && pendingFiledAnimation != null) {
+                FiledFeelsAnimationOverlay(
+                    animation = pendingFiledAnimation,
+                    targetButtonRect = feelFileButtonBoundsInOverlay,
+                    onAnimationComplete = onFiledAnimationCompleted
+                )
+            }
 
             val availableUpdate = uiState.availableUpdate
             if (uiState.isUpdateDialogVisible && availableUpdate != null) {
@@ -216,17 +247,36 @@ private fun HomeContent(
     onFileFeelsClick: () -> Unit,
     onViewHistoryClick: () -> Unit,
     onSetRemindersClick: () -> Unit,
+    onFeelFileButtonBoundsChanged: (Rect) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val darkTheme = isSystemInDarkTheme()
     val context = LocalContext.current
     val isPaused = LocalSwirlPauseController.current?.isPaused == true
     val hueProgress = remember { mutableFloatStateOf(0f) }
+    var homeBoxCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var feelFileButtonCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val entranceState = rememberStaggeredRiseEntrance(
         maxStaggerIndex = 2,
         staggerStepMs = 70f,
         itemDurationMs = 340f
     )
+
+    fun reportFeelFileButtonBounds() {
+        val root = homeBoxCoordinates?.takeIf { it.isAttached } ?: return
+        val button = feelFileButtonCoordinates?.takeIf { it.isAttached } ?: return
+        val size = button.size
+        if (size.width <= 0 || size.height <= 0) return
+        val topLeft = root.localPositionOf(button, Offset.Zero)
+        onFeelFileButtonBoundsChanged(
+            Rect(
+                left = topLeft.x,
+                top = topLeft.y,
+                right = topLeft.x + size.width,
+                bottom = topLeft.y + size.height
+            )
+        )
+    }
 
     LaunchedEffect(context, isPaused) {
         if (isPaused) return@LaunchedEffect
@@ -258,7 +308,14 @@ private fun HomeContent(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onPlaced { coordinates ->
+                homeBoxCoordinates = coordinates
+                reportFeelFileButtonBounds()
+            }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -288,15 +345,24 @@ private fun HomeContent(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            HueShiftingButton(
-                label = "View your Files",
-                iconRes = R.drawable.ic_folder_search,
-                darkTheme = darkTheme,
-                hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES,
-                progressProvider = { hueProgress.floatValue },
-                onClick = onViewHistoryClick,
-                modifier = Modifier.staggeredRiseEntrance(entranceState, 1)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onPlaced { coordinates ->
+                        feelFileButtonCoordinates = coordinates
+                        reportFeelFileButtonBounds()
+                    }
+            ) {
+                HueShiftingButton(
+                    label = "Your FeelFile",
+                    iconRes = R.drawable.ic_folder_search,
+                    darkTheme = darkTheme,
+                    hueOffsetDegrees = BUTTON_STAGGER_HUE_DEGREES,
+                    progressProvider = { hueProgress.floatValue },
+                    onClick = onViewHistoryClick,
+                    modifier = Modifier.staggeredRiseEntrance(entranceState, 1)
+                )
+            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -710,6 +776,7 @@ private fun HomeScreenPreview() {
             onFileFeelsClick = {},
             onViewHistoryClick = {},
             onSetRemindersClick = {},
+            onFiledAnimationCompleted = {},
             fileFeelsContent = {},
             historyContent = {},
             remindersContent = {}

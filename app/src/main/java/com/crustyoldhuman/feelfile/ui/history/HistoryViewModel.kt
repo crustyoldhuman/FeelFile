@@ -11,6 +11,7 @@ import com.crustyoldhuman.feelfile.export.HistoryHtmlExporter
 import com.crustyoldhuman.feelfile.export.HistoryHtmlImporter
 import com.crustyoldhuman.feelfile.export.HtmlImportFormat
 import com.crustyoldhuman.feelfile.export.HtmlImportParseResult
+import com.crustyoldhuman.feelfile.model.CustomEmotion
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
@@ -45,7 +46,7 @@ class HistoryViewModel(
 ) : ViewModel() {
 
     private data class HistoryUiControls(
-        val selectedTab: HistoryTab = HistoryTab.ENTRIES,
+        val selectedTab: HistoryTab = HistoryTab.TRENDS,
         val isMenuExpanded: Boolean = false,
         val isEditMode: Boolean = false,
         val pendingDeleteEntryId: Long? = null,
@@ -60,6 +61,7 @@ class HistoryViewModel(
         val isTrendsRangeExpanded: Boolean = true,
         val isTrendsActivityExpanded: Boolean = true,
         val isTrendsEmotionFrequencyExpanded: Boolean = true,
+        val isTrendsUnfeltEmotionsExpanded: Boolean = false,
         val isExportDialogVisible: Boolean = false,
         val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
         val exportAmountText: String = "1",
@@ -91,9 +93,17 @@ class HistoryViewModel(
     private var stagedImportResult: HtmlImportParseResult.Success? = null
     private var skipDeleteConfirmation: Boolean = repository.shouldSkipDeleteConfirmation()
 
-    private val monthGroupsFlow: Flow<List<HistoryMonthGroup>> = repository.entries
-        .map { entries ->
+    private val monthGroupsFlow: Flow<List<HistoryMonthGroup>> = combine(
+        repository.entries,
+        repository.customEmotions
+    ) { entries, customEmotions ->
+        entries to customEmotions
+    }
+        .map { (entries, customEmotions) ->
             if (entries.isEmpty()) return@map emptyList()
+            val customById = customEmotions
+                .map(CustomEmotion::toEmotion)
+                .associateBy { it.id }
             val zoneId = ZoneId.systemDefault()
             val locale = Locale.getDefault()
             val entryFormatter = DateTimeFormatter.ofPattern(DATE_TIME_PATTERN, locale)
@@ -129,10 +139,26 @@ class HistoryViewModel(
                     val weekOfMonth = zonedTime.get(weekFields.weekOfMonth())
                     val weekProgress = ((weekOfMonth - minWeekOfMonth).toFloat() / weekSpan.toFloat())
                         .coerceIn(0f, 1f)
+                    val resolvedEmotions = entry.emotionIds.mapNotNull { id ->
+                        EmotionCatalog.resolveById(id, customById)
+                    }
+                    var positiveCount = 0
+                    var neutralCount = 0
+                    var negativeCount = 0
+                    resolvedEmotions.forEach { emotion ->
+                        when (emotion.category) {
+                            EmotionCategory.POSITIVE -> positiveCount++
+                            EmotionCategory.NEUTRAL -> neutralCount++
+                            EmotionCategory.NEGATIVE -> negativeCount++
+                        }
+                    }
                     HistoryEntryItem(
                         id = entry.id,
                         formattedDateTime = entryFormatter.format(zonedTime),
-                        emotions = entry.emotionIds.mapNotNull(EmotionCatalog::byId),
+                        emotions = resolvedEmotions,
+                        positiveCount = positiveCount,
+                        neutralCount = neutralCount,
+                        negativeCount = negativeCount,
                         weekConnector = connector,
                         weekProgress = weekProgress
                     )
@@ -159,12 +185,13 @@ class HistoryViewModel(
 
     private val trendsDataFlow: Flow<HistoryTrendsData?> = combine(
         repository.entries,
+        repository.customEmotions,
         trendsQuery
-    ) { entries, query ->
-        entries to query
+    ) { entries, customEmotions, query ->
+        Triple(entries, customEmotions, query)
     }
         .conflate()
-        .map { (entries, query) ->
+        .map { (entries, customEmotions, query) ->
             when (query.rangeMode) {
                 TrendsRangeMode.WEEKS, TrendsRangeMode.MONTHS -> {
                     val unit = if (query.rangeMode == TrendsRangeMode.WEEKS) {
@@ -177,6 +204,7 @@ class HistoryViewModel(
                     if (validationError == null && parsedAmount != null) {
                         buildTrendsDataForRelativeRange(
                             allEntries = entries,
+                            customEmotions = customEmotions,
                             amount = parsedAmount,
                             unit = unit
                         )
@@ -187,6 +215,7 @@ class HistoryViewModel(
                 TrendsRangeMode.RANGE -> {
                     buildTrendsDataForDateRange(
                         allEntries = entries,
+                        customEmotions = customEmotions,
                         startDate = query.startDate,
                         endDate = query.endDate
                     )
@@ -230,6 +259,7 @@ class HistoryViewModel(
             isTrendsRangeExpanded = controls.isTrendsRangeExpanded,
             isTrendsActivityExpanded = controls.isTrendsActivityExpanded,
             isTrendsEmotionFrequencyExpanded = controls.isTrendsEmotionFrequencyExpanded,
+            isTrendsUnfeltEmotionsExpanded = controls.isTrendsUnfeltEmotionsExpanded,
             isExportDialogVisible = controls.isExportDialogVisible,
             exportUnit = controls.exportUnit,
             exportAmountText = controls.exportAmountText,
@@ -250,6 +280,7 @@ class HistoryViewModel(
 
     init {
         viewModelScope.launch {
+            repository.ensureCustomEmotionsLoaded()
             repository.loadEntries()
         }
     }
@@ -257,10 +288,28 @@ class HistoryViewModel(
     fun resetExpandedState() {
         expandedMonthKeys.value = setOf(YearMonth.now().toString())
         expandedEntryIds.value = emptySet()
-        uiControls.update {
-            it.copy(
+        uiControls.update { current ->
+            val sanitizedAmountText = when (current.trendsRangeMode) {
+                TrendsRangeMode.WEEKS -> {
+                    (current.trendsAmountText.toIntOrNull() ?: 1)
+                        .coerceIn(1, MAX_EXPORT_WEEKS)
+                        .toString()
+                }
+                TrendsRangeMode.MONTHS -> {
+                    (current.trendsAmountText.toIntOrNull() ?: 1)
+                        .coerceIn(1, MAX_EXPORT_MONTHS)
+                        .toString()
+                }
+                TrendsRangeMode.RANGE -> current.trendsAmountText
+            }
+            current.copy(
+                selectedTab = HistoryTab.TRENDS,
+                activeTrendsDatePicker = null,
+                trendsAmountText = sanitizedAmountText,
+                trendsErrorMessage = null,
                 isTrendsActivityExpanded = true,
-                isTrendsEmotionFrequencyExpanded = true
+                isTrendsEmotionFrequencyExpanded = true,
+                isTrendsUnfeltEmotionsExpanded = false
             )
         }
     }
@@ -438,6 +487,12 @@ class HistoryViewModel(
     fun onToggleTrendsEmotionFrequencyExpand() {
         uiControls.update {
             it.copy(isTrendsEmotionFrequencyExpanded = !it.isTrendsEmotionFrequencyExpanded)
+        }
+    }
+
+    fun onToggleTrendsUnfeltEmotionsExpand() {
+        uiControls.update {
+            it.copy(isTrendsUnfeltEmotionsExpanded = !it.isTrendsUnfeltEmotionsExpanded)
         }
     }
 
@@ -676,11 +731,13 @@ class HistoryViewModel(
                 return@launch
             }
 
+            val customEmotions = repository.ensureCustomEmotionsLoaded()
             val html = withContext(Dispatchers.Default) {
                 HistoryHtmlExporter.buildHtml(
                     entries = filtered,
                     amount = amount,
                     unit = unit,
+                    customEmotions = customEmotions,
                     now = now
                 )
             }
@@ -783,8 +840,12 @@ class HistoryViewModel(
         }
 
         viewModelScope.launch {
+            val existingCustomEmotions = repository.ensureCustomEmotionsLoaded()
             val parseResult = withContext(Dispatchers.Default) {
-                HistoryHtmlImporter.parse(html)
+                HistoryHtmlImporter.parse(
+                    html = html,
+                    existingCustomEmotions = existingCustomEmotions
+                )
             }
             when (parseResult) {
                 is HtmlImportParseResult.Error -> {
@@ -823,7 +884,8 @@ class HistoryViewModel(
                             duplicateCount = duplicateCount,
                             skippedEntryCount = parseResult.skippedEntryCount,
                             dateSpan = dateSpan,
-                            isLegacyFormat = isLegacy
+                            isLegacyFormat = isLegacy,
+                            newCustomEmotionsCount = parseResult.customEmotions.size
                         )
                     }
                     stagedImportResult = parseResult
@@ -851,6 +913,7 @@ class HistoryViewModel(
         uiControls.update { it.copy(isImporting = true) }
 
         viewModelScope.launch {
+            val addedCustomCount = repository.importCustomEmotions(staged.customEmotions)
             val result = repository.importEntries(
                 entries = staged.entries,
                 isLegacyMinutePrecision = staged.format == HtmlImportFormat.LEGACY_HTML
@@ -867,20 +930,30 @@ class HistoryViewModel(
                 }
             }
 
-            val statusTitle = if (result.importedCount > 0) {
+            val statusTitle = if (result.importedCount > 0 || addedCustomCount > 0) {
                 "Import complete!"
             } else {
                 "Import complete"
+            }
+            val customSuffix = if (addedCustomCount > 0) {
+                val customWord = if (addedCustomCount == 1) "custom feeling" else "custom feelings"
+                " Added $addedCustomCount $customWord."
+            } else {
+                ""
             }
             val statusMessage = when {
                 result.importedCount > 0 && result.duplicateCount > 0 -> {
                     val importedWord = if (result.importedCount == 1) "entry" else "entries"
                     val duplicateWord = if (result.duplicateCount == 1) "duplicate" else "duplicates"
-                    "Imported ${result.importedCount} $importedWord (${result.duplicateCount} $duplicateWord skipped)."
+                    "Imported ${result.importedCount} $importedWord (${result.duplicateCount} $duplicateWord skipped).$customSuffix"
                 }
                 result.importedCount > 0 -> {
                     val importedWord = if (result.importedCount == 1) "entry" else "entries"
-                    "Imported ${result.importedCount} $importedWord."
+                    "Imported ${result.importedCount} $importedWord.$customSuffix"
+                }
+                addedCustomCount > 0 -> {
+                    val customWord = if (addedCustomCount == 1) "custom feeling" else "custom feelings"
+                    "Restored $addedCustomCount $customWord."
                 }
                 result.duplicateCount > 0 -> {
                     val entryVerb = if (result.duplicateCount == 1) "entry is" else "entries are"
@@ -914,6 +987,7 @@ class HistoryViewModel(
 
     private fun buildTrendsDataForRelativeRange(
         allEntries: List<FeelEntry>,
+        customEmotions: List<CustomEmotion>,
         amount: Int,
         unit: ExportRangeUnit
     ): HistoryTrendsData {
@@ -941,6 +1015,7 @@ class HistoryViewModel(
 
         return buildTrendsData(
             filtered = filtered,
+            customEmotions = customEmotions,
             rangeLabel = rangeLabel,
             activityGranularity = activityGranularity,
             zoneId = zoneId,
@@ -950,6 +1025,7 @@ class HistoryViewModel(
 
     private fun buildTrendsDataForDateRange(
         allEntries: List<FeelEntry>,
+        customEmotions: List<CustomEmotion>,
         startDate: LocalDate,
         endDate: LocalDate
     ): HistoryTrendsData {
@@ -978,6 +1054,7 @@ class HistoryViewModel(
 
         return buildTrendsData(
             filtered = filtered,
+            customEmotions = customEmotions,
             rangeLabel = rangeLabel,
             activityGranularity = TrendsActivityGranularity.MONTHLY,
             zoneId = zoneId,
@@ -987,6 +1064,7 @@ class HistoryViewModel(
 
     private fun buildTrendsData(
         filtered: List<FeelEntry>,
+        customEmotions: List<CustomEmotion>,
         rangeLabel: String,
         activityGranularity: TrendsActivityGranularity,
         zoneId: ZoneId,
@@ -1003,16 +1081,26 @@ class HistoryViewModel(
                 positiveToNegativeRatio = "—",
                 positiveToNeutralRatio = "—",
                 emotionFrequencies = emptyList(),
+                unfeltEmotions = emptyList(),
                 activityGranularity = activityGranularity,
                 activityBreakdown = emptyList()
             )
         }
 
+        val customEmotionModels = customEmotions.map(CustomEmotion::toEmotion)
+        val customById = customEmotionModels.associateBy { it.id }
+        val allCatalogEmotions = EmotionCatalog.allEmotionsWith(customEmotionModels)
+        val catalogOrder = allCatalogEmotions
+            .mapIndexed { index, emotion -> emotion.id to index }
+            .toMap()
+
         val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
 
         val resolvedEntries = filtered.map { entry ->
             val zonedTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
-            val emotions = entry.emotionIds.mapNotNull(EmotionCatalog::byId)
+            val emotions = entry.emotionIds.mapNotNull { id ->
+                EmotionCatalog.resolveById(id, customById)
+            }
             Triple(entry, zonedTime, emotions)
         }
 
@@ -1050,7 +1138,7 @@ class HistoryViewModel(
         val sortedEmotionEntries = emotionCounts.entries.sortedWith(
             compareBy(
                 { -it.value },
-                { CATALOG_ORDER[it.key.id] ?: Int.MAX_VALUE }
+                { catalogOrder[it.key.id] ?: Int.MAX_VALUE }
             )
         )
         val maxFrequency = sortedEmotionEntries.firstOrNull()?.value?.coerceAtLeast(1) ?: 1
@@ -1062,6 +1150,12 @@ class HistoryViewModel(
                 entryPercentage = (count * 100.0) / totalEntries,
                 relativeBarFraction = count.toFloat() / maxFrequency.toFloat()
             )
+        }
+
+        val unfeltEmotions = if (totalFeelsLogged >= MIN_FEELS_FOR_UNFELT) {
+            allCatalogEmotions.filter { it !in emotionCounts }
+        } else {
+            emptyList()
         }
 
         val activityBreakdown = when (activityGranularity) {
@@ -1111,6 +1205,7 @@ class HistoryViewModel(
             positiveToNegativeRatio = formatRatio(positiveCount, negativeCount, locale),
             positiveToNeutralRatio = formatRatio(positiveCount, neutralCount, locale),
             emotionFrequencies = emotionFrequencies,
+            unfeltEmotions = unfeltEmotions,
             activityGranularity = activityGranularity,
             activityBreakdown = activityBreakdown
         )
@@ -1172,10 +1267,8 @@ class HistoryViewModel(
         private const val MONTH_GROUP_HEADER_PATTERN = "MMMM - yyyy"
         const val MAX_EXPORT_WEEKS = 4
         const val MAX_EXPORT_MONTHS = 9999
+        const val MIN_FEELS_FOR_UNFELT = 60
         private const val MAX_MONTH_DIGITS = 4
-        private val CATALOG_ORDER: Map<String, Int> = EmotionCatalog.allEmotions
-            .mapIndexed { index, emotion -> emotion.id to index }
-            .toMap()
 
         fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {

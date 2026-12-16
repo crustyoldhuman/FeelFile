@@ -1,0 +1,480 @@
+// Copyright (C) 2026 <Kevin Stanislawski>
+// SPDX-License-Identifier: GPL-3.0-only
+package com.crustyoldhuman.feelfile.ui.common
+
+import android.content.res.Resources
+import android.graphics.BitmapFactory
+import android.provider.Settings
+import android.widget.Toast
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.crustyoldhuman.feelfile.model.EmotionCategory
+import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+
+private const val FLIGHT_DURATION_MS = 540f
+private const val FLASH_DURATION_MS = 240f
+private const val BASE_STAGGER_MS = 90f
+private const val MAX_STAGGER_WINDOW_MS = 900f
+private const val START_SIZE_BUTTON_HEIGHT_RATIO = 1.45f
+private const val END_SIZE_BUTTON_HEIGHT_RATIO = 0.50f
+private const val MAX_FRAME_DELTA_MS = 50f
+
+private val POSITIVE_FLASH_COLOR = Color(0xFF3EDB78)
+private val NEUTRAL_FLASH_COLOR = Color(0xFF5BA4F5)
+private val NEGATIVE_FLASH_COLOR = Color(0xFFF46066)
+
+data class QueuedFeelingAnimationItem(
+    val emotionId: String,
+    @param:DrawableRes @get:DrawableRes val iconRes: Int,
+    val category: EmotionCategory
+)
+
+data class PendingFiledFeelsAnimation(
+    val id: Long,
+    val items: List<QueuedFeelingAnimationItem>
+)
+
+object FiledEmoteBitmapCache {
+    private val cache = ConcurrentHashMap<Int, ImageBitmap>()
+    private val pinnedForAnimation = ConcurrentHashMap.newKeySet<Int>()
+
+    fun recommendedTargetSizePx(density: Float): Int {
+        return (96f * density).roundToInt().coerceIn(128, 256)
+    }
+
+    fun get(resId: Int): ImageBitmap? = cache[resId]
+
+    fun pinForAnimation(resIds: Collection<Int>) {
+        pinnedForAnimation.clear()
+        pinnedForAnimation.addAll(resIds)
+    }
+
+    fun releaseAnimationPin() {
+        pinnedForAnimation.clear()
+        cache.clear()
+    }
+
+    suspend fun syncSelection(
+        resources: Resources,
+        selectedResIds: Collection<Int>,
+        targetSizePx: Int
+    ) {
+        val selectedSet = selectedResIds.toHashSet()
+        for (key in cache.keys) {
+            if (key !in selectedSet && key !in pinnedForAnimation) {
+                cache.remove(key)
+            }
+        }
+        preloadMissing(resources, selectedSet, targetSizePx)
+    }
+
+    suspend fun preloadMissing(
+        resources: Resources,
+        resIds: Collection<Int>,
+        targetSizePx: Int
+    ) {
+        val missing = resIds.distinct().filter { !cache.containsKey(it) }
+        if (missing.isEmpty()) return
+
+        withContext(Dispatchers.IO) {
+            for (resId in missing) {
+                if (cache.containsKey(resId)) continue
+                val decoded = decodeSampledBitmap(resources, resId, targetSizePx)
+                if (decoded != null) {
+                    cache.putIfAbsent(resId, decoded)
+                }
+            }
+        }
+    }
+
+    private fun decodeSampledBitmap(
+        resources: Resources,
+        resId: Int,
+        targetSizePx: Int
+    ): ImageBitmap? {
+        val boundsOptions = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+        }
+        BitmapFactory.decodeResource(resources, resId, boundsOptions)
+        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
+            return null
+        }
+
+        var sampleSize = 1
+        val halfWidth = boundsOptions.outWidth / 2
+        val halfHeight = boundsOptions.outHeight / 2
+        while (halfWidth / sampleSize >= targetSizePx && halfHeight / sampleSize >= targetSizePx) {
+            sampleSize *= 2
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+        }
+        return BitmapFactory.decodeResource(resources, resId, decodeOptions)?.asImageBitmap()
+    }
+}
+
+private class EmoteFlightParticle(
+    val bitmap: ImageBitmap?,
+    val startX: Float,
+    val startY: Float,
+    val controlX: Float,
+    val controlY: Float,
+    val targetX: Float,
+    val targetY: Float,
+    val startTimeMs: Float,
+    val impactTimeMs: Float,
+    val flashColor: Color,
+    val flashCoreColor: Color
+)
+
+private class SoundPlayerRef {
+    var instance: FiledEmoteSoundPlayer? = null
+}
+
+@Composable
+fun FiledFeelsAnimationOverlay(
+    animation: PendingFiledFeelsAnimation,
+    targetButtonRect: Rect,
+    onAnimationComplete: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (LocalInspectionMode.current) return
+
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    val density = LocalDensity.current
+    val swirlPauseController = LocalSwirlPauseController.current
+    val pauseToken = remember { Any() }
+
+    var overlaySize by remember { mutableStateOf(IntSize.Zero) }
+    var assetsReady by remember(animation.id) { mutableStateOf(false) }
+    val elapsedMsState = remember(animation.id) { mutableFloatStateOf(0f) }
+    val soundPlayerRef = remember(animation.id) { SoundPlayerRef() }
+
+    val targetBitmapPx = remember(density.density) {
+        FiledEmoteBitmapCache.recommendedTargetSizePx(density.density)
+    }
+    val buttonCornerRadiusPx = with(density) { 12.dp.toPx() }
+    val buttonFlashStroke = remember(density.density) {
+        Stroke(width = with(density) { 1.75.dp.toPx() })
+    }
+
+    LaunchedEffect(animation.id) {
+        val resIds = animation.items.map { it.iconRes }
+        FiledEmoteBitmapCache.pinForAnimation(resIds)
+        FiledEmoteBitmapCache.preloadMissing(
+            resources = resources,
+            resIds = resIds,
+            targetSizePx = targetBitmapPx
+        )
+        val createdPlayer = FiledEmoteSoundPlayer.create(context)
+        if (isActive) {
+            soundPlayerRef.instance = createdPlayer
+            assetsReady = true
+        } else {
+            createdPlayer?.release()
+        }
+    }
+
+    DisposableEffect(swirlPauseController, animation.id) {
+        swirlPauseController?.setPaused(pauseToken, true)
+        onDispose {
+            swirlPauseController?.setPaused(pauseToken, false)
+            soundPlayerRef.instance?.release()
+            soundPlayerRef.instance = null
+            FiledEmoteBitmapCache.releaseAnimationPin()
+        }
+    }
+
+    val isLayoutReady = assetsReady &&
+            overlaySize.width > 0 &&
+            overlaySize.height > 0 &&
+            targetButtonRect != Rect.Zero &&
+            targetButtonRect.width > 0f &&
+            targetButtonRect.height > 0f
+
+    val particles = remember(animation.id, isLayoutReady, overlaySize, targetButtonRect) {
+        if (!isLayoutReady) {
+            emptyList()
+        } else {
+            buildParticles(
+                items = animation.items,
+                screenWidth = overlaySize.width.toFloat(),
+                screenHeight = overlaySize.height.toFloat(),
+                targetButtonRect = targetButtonRect
+            )
+        }
+    }
+
+    val startSizePx = targetButtonRect.height * START_SIZE_BUTTON_HEIGHT_RATIO
+    val endSizePx = targetButtonRect.height * END_SIZE_BUTTON_HEIGHT_RATIO
+
+    LaunchedEffect(animation.id, isLayoutReady) {
+        if (!isLayoutReady) return@LaunchedEffect
+
+        val itemCount = animation.items.size
+        val toastMessage = if (itemCount == 1) {
+            "1 Feeling Filed"
+        } else {
+            "$itemCount Feelings Filed"
+        }
+
+        val animatorScale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            )
+        }.getOrDefault(1f)
+
+        if (animatorScale <= 0f || particles.isEmpty()) {
+            Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
+            FiledEmoteBitmapCache.releaseAnimationPin()
+            onAnimationComplete(animation.id)
+            return@LaunchedEffect
+        }
+
+        val lastImpactTimeMs = particles.last().impactTimeMs
+        val totalDurationMs = lastImpactTimeMs + FLASH_DURATION_MS
+        val playedSpawnSound = BooleanArray(particles.size)
+        val soundVolumeScale = if (particles.size <= 3) {
+            1f
+        } else {
+            (1f / sqrt(particles.size / 3f)).coerceIn(0.55f, 1f)
+        }
+        var lastFrameNanos = 0L
+        var elapsedMs = 0f
+        var toastShown = false
+
+        while (isActive && elapsedMs < totalDurationMs) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos == 0L) {
+                    lastFrameNanos = frameNanos
+                } else {
+                    val rawDeltaMs = ((frameNanos - lastFrameNanos) / 1_000_000f)
+                        .coerceIn(0f, MAX_FRAME_DELTA_MS)
+                    elapsedMs += rawDeltaMs * animatorScale
+                    elapsedMsState.floatValue = elapsedMs
+                    lastFrameNanos = frameNanos
+                }
+            }
+
+            val player = soundPlayerRef.instance
+            if (player != null) {
+                for (index in particles.indices) {
+                    if (!playedSpawnSound[index] && elapsedMs >= particles[index].startTimeMs) {
+                        playedSpawnSound[index] = true
+                        player.play(volumeScale = soundVolumeScale)
+                    }
+                }
+            }
+
+            if (!toastShown && elapsedMs >= lastImpactTimeMs) {
+                toastShown = true
+                Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        if (!toastShown) {
+            Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
+        }
+
+        swirlPauseController?.setPaused(pauseToken, false)
+        val visualTimeAfterLastSpawnMs = (FLIGHT_DURATION_MS + FLASH_DURATION_MS) / animatorScale
+        val remainingAudioTailMs =
+            (FiledEmoteSoundPlayer.CLIP_DURATION_MS - visualTimeAfterLastSpawnMs).roundToInt()
+        if (soundPlayerRef.instance != null && remainingAudioTailMs > 0) {
+            delay(remainingAudioTailMs.milliseconds)
+        }
+
+        soundPlayerRef.instance?.release()
+        soundPlayerRef.instance = null
+        FiledEmoteBitmapCache.releaseAnimationPin()
+        onAnimationComplete(animation.id)
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged { overlaySize = it }
+    ) {
+        if (!isLayoutReady || particles.isEmpty()) return@Canvas
+
+        val elapsedMs = elapsedMsState.floatValue
+        val cornerRadius = CornerRadius(buttonCornerRadiusPx, buttonCornerRadiusPx)
+        var maxButtonFlashFade = 0f
+        var buttonFlashColor = Color.Transparent
+
+        for (index in particles.indices) {
+            val particle = particles[index]
+            if (elapsedMs < particle.startTimeMs) continue
+
+            if (elapsedMs < particle.impactTimeMs) {
+                val rawT = ((elapsedMs - particle.startTimeMs) / FLIGHT_DURATION_MS).coerceIn(0f, 1f)
+                val posT = 1f - (1f - rawT).pow(1.85f)
+                val inv = 1f - posT
+
+                val cx = inv * inv * particle.startX +
+                        2f * inv * posT * particle.controlX +
+                        posT * posT * particle.targetX
+                val cy = inv * inv * particle.startY +
+                        2f * inv * posT * particle.controlY +
+                        posT * posT * particle.targetY
+
+                val currentSizePx = startSizePx + (endSizePx - startSizePx) * posT
+                val sizeInt = currentSizePx.roundToInt().coerceAtLeast(1)
+                val halfSize = sizeInt * 0.5f
+
+                val bitmap = particle.bitmap
+                if (bitmap != null) {
+                    drawImage(
+                        image = bitmap,
+                        dstOffset = IntOffset(
+                            x = (cx - halfSize).roundToInt(),
+                            y = (cy - halfSize).roundToInt()
+                        ),
+                        dstSize = IntSize(width = sizeInt, height = sizeInt),
+                        filterQuality = FilterQuality.Low
+                    )
+                }
+            } else {
+                val flashElapsed = elapsedMs - particle.impactTimeMs
+                if (flashElapsed <= FLASH_DURATION_MS) {
+                    val flashT = (flashElapsed / FLASH_DURATION_MS).coerceIn(0f, 1f)
+                    val invFlash = 1f - flashT
+                    val fade = invFlash * invFlash
+
+                    val center = Offset(particle.targetX, particle.targetY)
+                    drawCircle(
+                        color = particle.flashColor,
+                        radius = endSizePx * (0.45f + 1.15f * flashT),
+                        center = center,
+                        alpha = 0.55f * fade
+                    )
+                    drawCircle(
+                        color = particle.flashCoreColor,
+                        radius = endSizePx * (0.25f + 0.60f * flashT),
+                        center = center,
+                        alpha = 0.90f * fade * invFlash
+                    )
+
+                    if (fade > maxButtonFlashFade) {
+                        maxButtonFlashFade = fade
+                        buttonFlashColor = particle.flashColor
+                    }
+                }
+            }
+        }
+
+        if (maxButtonFlashFade > 0.001f) {
+            drawRoundRect(
+                color = buttonFlashColor,
+                topLeft = targetButtonRect.topLeft,
+                size = targetButtonRect.size,
+                cornerRadius = cornerRadius,
+                alpha = 0.36f * maxButtonFlashFade
+            )
+            drawRoundRect(
+                color = buttonFlashColor,
+                topLeft = targetButtonRect.topLeft,
+                size = targetButtonRect.size,
+                cornerRadius = cornerRadius,
+                alpha = 0.85f * maxButtonFlashFade,
+                style = buttonFlashStroke
+            )
+        }
+    }
+}
+
+private fun buildParticles(
+    items: List<QueuedFeelingAnimationItem>,
+    screenWidth: Float,
+    screenHeight: Float,
+    targetButtonRect: Rect
+): List<EmoteFlightParticle> {
+    val count = items.size
+    if (count == 0) return emptyList()
+
+    val staggerMs = if (count <= 1) {
+        0f
+    } else {
+        BASE_STAGGER_MS.coerceAtMost(MAX_STAGGER_WINDOW_MS / (count - 1))
+    }
+    val startSizePx = targetButtonRect.height * START_SIZE_BUTTON_HEIGHT_RATIO
+    val startY = screenHeight + startSizePx * 0.65f
+    val targetY = targetButtonRect.center.y
+    val controlY = startY + (targetY - startY) * 0.45f
+
+    return items.mapIndexed { index, item ->
+        val spread = if (index == 0) {
+            0f
+        } else {
+            (((index * 0.618034f + 0.5f) % 1f) * 2f) - 1f
+        }
+        val startX = screenWidth * 0.5f + spread * (screenWidth * 0.14f)
+        val controlX = startX + spread * (screenWidth * 0.12f)
+        val targetX = targetButtonRect.center.x + spread * (targetButtonRect.width * 0.24f)
+        val startTimeMs = index * staggerMs
+        val flashColor = categoryFlashColor(item.category)
+
+        EmoteFlightParticle(
+            bitmap = FiledEmoteBitmapCache.get(item.iconRes),
+            startX = startX,
+            startY = startY,
+            controlX = controlX,
+            controlY = controlY,
+            targetX = targetX,
+            targetY = targetY,
+            startTimeMs = startTimeMs,
+            impactTimeMs = startTimeMs + FLIGHT_DURATION_MS,
+            flashColor = flashColor,
+            flashCoreColor = lerp(flashColor, Color.White, 0.45f)
+        )
+    }
+}
+
+private fun categoryFlashColor(category: EmotionCategory): Color {
+    return when (category) {
+        EmotionCategory.POSITIVE -> POSITIVE_FLASH_COLOR
+        EmotionCategory.NEUTRAL -> NEUTRAL_FLASH_COLOR
+        EmotionCategory.NEGATIVE -> NEGATIVE_FLASH_COLOR
+    }
+}

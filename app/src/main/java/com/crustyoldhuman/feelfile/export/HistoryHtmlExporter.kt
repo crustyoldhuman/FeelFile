@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.export
 
+import com.crustyoldhuman.feelfile.model.CustomEmotion
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
@@ -26,7 +27,7 @@ enum class ExportRangeUnit(
 object HistoryHtmlExporter {
 
     internal const val BACKUP_SCRIPT_ID = "feelfile-backup"
-    internal const val BACKUP_SCHEMA_VERSION = 1
+    internal const val BACKUP_SCHEMA_VERSION = 2
     internal const val BACKUP_APP_NAME = "FeelFile"
 
     private const val FILE_DATE_PATTERN = "yyyy-MM-dd"
@@ -94,6 +95,7 @@ object HistoryHtmlExporter {
         entries: List<FeelEntry>,
         amount: Int,
         unit: ExportRangeUnit,
+        customEmotions: List<CustomEmotion> = emptyList(),
         now: ZonedDateTime = ZonedDateTime.now(),
         zoneId: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault()
@@ -102,13 +104,17 @@ object HistoryHtmlExporter {
         val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
         val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
 
-        val catalogOrder = EmotionCatalog.allEmotions
+        val customEmotionModels = customEmotions.map(CustomEmotion::toEmotion)
+        val customById = customEmotionModels.associateBy { it.id }
+        val catalogOrder = EmotionCatalog.allEmotionsWith(customEmotionModels)
             .mapIndexed { index, emotion -> emotion.id to index }
             .toMap()
 
         val resolvedEntries = entries.map { entry ->
             val zonedTime = Instant.ofEpochMilli(entry.timestampMillis).atZone(zoneId)
-            val emotions = entry.emotionIds.mapNotNull(EmotionCatalog::byId)
+            val emotions = entry.emotionIds.mapNotNull { id ->
+                EmotionCatalog.resolveById(id, customById)
+            }
             Triple(entry, zonedTime, emotions)
         }
 
@@ -360,6 +366,7 @@ object HistoryHtmlExporter {
             appendLine("  </main>")
             val backupJson = buildBackupJson(
                 resolvedEntries = resolvedEntries,
+                customEmotions = customEmotions,
                 exportedAtMillis = now.toInstant().toEpochMilli()
             )
             appendLine("  <script type=\"application/json\" id=\"$BACKUP_SCRIPT_ID\">")
@@ -393,8 +400,21 @@ object HistoryHtmlExporter {
 
     private fun buildBackupJson(
         resolvedEntries: List<Triple<FeelEntry, ZonedDateTime, List<Emotion>>>,
+        customEmotions: List<CustomEmotion>,
         exportedAtMillis: Long
     ): String {
+        val customEmotionsArray = JSONArray()
+        customEmotions.forEach { custom ->
+            val customObj = JSONObject().apply {
+                put("id", custom.id)
+                put("label", custom.label)
+                put("iconDrawableName", custom.iconDrawableName)
+                put("category", custom.category.name)
+                put("createdAtMillis", custom.createdAtMillis)
+            }
+            customEmotionsArray.put(customObj)
+        }
+
         val entriesArray = JSONArray()
         resolvedEntries.forEach { (entry, _, emotions) ->
             if (emotions.isEmpty()) return@forEach
@@ -411,6 +431,7 @@ object HistoryHtmlExporter {
             put("app", BACKUP_APP_NAME)
             put("schemaVersion", BACKUP_SCHEMA_VERSION)
             put("exportedAtMillis", exportedAtMillis)
+            put("customEmotions", customEmotionsArray)
             put("entries", entriesArray)
         }
         return root.toString().replace("</", "<\\/")

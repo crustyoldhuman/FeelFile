@@ -5,6 +5,8 @@ package com.crustyoldhuman.feelfile.data
 import android.content.Context
 import androidx.core.content.edit
 import com.crustyoldhuman.feelfile.export.ImportedFeelEntry
+import com.crustyoldhuman.feelfile.model.CustomEmotion
+import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.EmotionSortMode
 import com.crustyoldhuman.feelfile.model.FeelEntry
@@ -33,8 +35,15 @@ class FeelLogRepository private constructor(
     private val entriesMutex = Mutex()
     private var entriesLoaded = false
 
+    private val customEmotionsMutex = Mutex()
+    @Volatile
+    private var customEmotionsLoaded = false
+
     private val _entries = MutableStateFlow<List<FeelEntry>>(emptyList())
     val entries: StateFlow<List<FeelEntry>> = _entries.asStateFlow()
+
+    private val _customEmotions = MutableStateFlow<List<CustomEmotion>>(emptyList())
+    val customEmotions: StateFlow<List<CustomEmotion>> = _customEmotions.asStateFlow()
 
     private val _reminders = MutableStateFlow<List<FeelReminder>>(emptyList())
     val reminders: StateFlow<List<FeelReminder>> = _reminders.asStateFlow()
@@ -123,6 +132,161 @@ class FeelLogRepository private constructor(
                 entriesLoaded = true
             }
             _entries.value
+        }
+    }
+
+    suspend fun ensureCustomEmotionsLoaded(): List<CustomEmotion> {
+        if (customEmotionsLoaded) {
+            return customEmotionsMutex.withLock { _customEmotions.value }
+        }
+        return entriesMutex.withLock {
+            customEmotionsMutex.withLock {
+                if (!customEmotionsLoaded) {
+                    val loaded = withContext(Dispatchers.IO) {
+                        dbHelper.getAllCustomEmotions()
+                    }
+                    val officialReplacements = linkedMapOf<String, String>()
+                    loaded.forEach { custom ->
+                        val official = EmotionCatalog.byId(custom.id)
+                            ?: EmotionCatalog.byLabel(custom.label)
+                        if (official != null) {
+                            officialReplacements[custom.id] = official.id
+                        }
+                    }
+                    val activeCustom = if (officialReplacements.isNotEmpty()) {
+                        val (remaining, reloadedEntries) = withContext(Dispatchers.IO) {
+                            dbHelper.reconcileCustomEmotionsWithOfficial(officialReplacements)
+                            val updatedCustom = dbHelper.getAllCustomEmotions()
+                            val updatedEntries = if (entriesLoaded) {
+                                dbHelper.getAllEntries()
+                            } else {
+                                null
+                            }
+                            updatedCustom to updatedEntries
+                        }
+                        if (reloadedEntries != null) {
+                            _entries.value = reloadedEntries
+                        }
+                        remaining
+                    } else {
+                        loaded
+                    }
+                    _customEmotions.value = activeCustom
+                    customEmotionsLoaded = true
+                }
+                _customEmotions.value
+            }
+        }
+    }
+
+    suspend fun addCustomEmotion(
+        label: String,
+        category: EmotionCategory,
+        iconDrawableName: String
+    ): CustomEmotion? {
+        val trimmedLabel = label.trim()
+        if (trimmedLabel.isEmpty()) return null
+        ensureCustomEmotionsLoaded()
+
+        return customEmotionsMutex.withLock {
+            val existing = _customEmotions.value
+            val normalizedNew = EmotionCatalog.normalizeLabel(trimmedLabel)
+            if (EmotionCatalog.byLabel(trimmedLabel) != null ||
+                existing.any { EmotionCatalog.normalizeLabel(it.label) == normalizedNew }
+            ) {
+                return@withLock null
+            }
+
+            val existingIds = existing.mapTo(HashSet()) { it.id }
+            val created = CustomEmotion(
+                id = EmotionCatalog.generateCustomEmotionId(trimmedLabel, existingIds),
+                label = trimmedLabel,
+                iconDrawableName = iconDrawableName,
+                category = category,
+                createdAtMillis = System.currentTimeMillis()
+            )
+            val inserted = withContext(Dispatchers.IO) {
+                dbHelper.insertCustomEmotion(created)
+            }
+            if (!inserted) return@withLock null
+
+            _customEmotions.value = existing + created
+            created
+        }
+    }
+
+    suspend fun updateCustomEmotion(
+        id: String,
+        label: String,
+        category: EmotionCategory,
+        iconDrawableName: String
+    ): CustomEmotion? {
+        val trimmedLabel = label.trim()
+        if (trimmedLabel.isEmpty()) return null
+        ensureCustomEmotionsLoaded()
+
+        return customEmotionsMutex.withLock {
+            val existing = _customEmotions.value
+            val currentTarget = existing.firstOrNull { it.id == id } ?: return@withLock null
+            val normalizedNew = EmotionCatalog.normalizeLabel(trimmedLabel)
+            if (EmotionCatalog.byLabel(trimmedLabel) != null ||
+                existing.any { it.id != id && EmotionCatalog.normalizeLabel(it.label) == normalizedNew }
+            ) {
+                return@withLock null
+            }
+
+            val updated = currentTarget.copy(
+                label = trimmedLabel,
+                category = category,
+                iconDrawableName = iconDrawableName
+            )
+            val saved = withContext(Dispatchers.IO) {
+                dbHelper.updateCustomEmotion(updated)
+            }
+            if (!saved) return@withLock null
+
+            _customEmotions.value = existing.map { if (it.id == id) updated else it }
+            updated
+        }
+    }
+
+    suspend fun deleteCustomEmotion(id: String): Boolean {
+        ensureCustomEmotionsLoaded()
+        return customEmotionsMutex.withLock {
+            val deleted = withContext(Dispatchers.IO) {
+                dbHelper.deleteCustomEmotion(id)
+            }
+            if (deleted) {
+                _customEmotions.value = _customEmotions.value.filterNot { it.id == id }
+            }
+            deleted
+        }
+    }
+
+    suspend fun importCustomEmotions(incoming: List<CustomEmotion>): Int {
+        if (incoming.isEmpty()) return 0
+        ensureCustomEmotionsLoaded()
+        return customEmotionsMutex.withLock {
+            val existing = _customEmotions.value
+            val existingIds = existing.mapTo(HashSet()) { it.id }
+            val existingLabels = existing.mapTo(HashSet()) { EmotionCatalog.normalizeLabel(it.label) }
+
+            val toInsert = incoming.filter { candidate ->
+                val normalizedLabel = EmotionCatalog.normalizeLabel(candidate.label)
+                candidate.id !in existingIds &&
+                        EmotionCatalog.byId(candidate.id) == null &&
+                        EmotionCatalog.byLabel(candidate.label) == null &&
+                        normalizedLabel !in existingLabels
+            }
+            if (toInsert.isEmpty()) return@withLock 0
+
+            val (insertedCount, reloaded) = withContext(Dispatchers.IO) {
+                val count = dbHelper.insertCustomEmotions(toInsert)
+                count to dbHelper.getAllCustomEmotions()
+            }
+            _customEmotions.value = reloaded
+            customEmotionsLoaded = true
+            insertedCount
         }
     }
 

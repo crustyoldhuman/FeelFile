@@ -3,6 +3,7 @@
 package com.crustyoldhuman.feelfile.ui.home
 
 import com.crustyoldhuman.feelfile.data.AppUpdateInfo
+import com.crustyoldhuman.feelfile.ui.common.PendingFiledFeelsAnimation
 
 enum class HomeDestination {
     HOME,
@@ -14,6 +15,7 @@ enum class HomeDestination {
 data class HomeUiState(
     val title: String = "What did you feel lately?",
     val activeDestination: HomeDestination = HomeDestination.HOME,
+    val pendingFiledAnimation: PendingFiledFeelsAnimation? = null,
     val isInfoDialogVisible: Boolean = false,
     val isLicenseDialogVisible: Boolean = false,
     val licenseDialogTitle: String = "",

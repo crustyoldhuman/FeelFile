@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.export
 
+import com.crustyoldhuman.feelfile.model.CustomEmotion
+import com.crustyoldhuman.feelfile.model.CustomEmotionIconCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
+import com.crustyoldhuman.feelfile.model.EmotionCategory
 import org.json.JSONObject
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -24,7 +27,8 @@ sealed interface HtmlImportParseResult {
     data class Success(
         val entries: List<ImportedFeelEntry>,
         val format: HtmlImportFormat,
-        val skippedEntryCount: Int
+        val skippedEntryCount: Int,
+        val customEmotions: List<CustomEmotion> = emptyList()
     ) : HtmlImportParseResult
 
     data class Error(val message: String) : HtmlImportParseResult
@@ -61,6 +65,7 @@ object HistoryHtmlImporter {
 
     fun parse(
         html: String,
+        existingCustomEmotions: List<CustomEmotion> = emptyList(),
         zoneId: ZoneId = ZoneId.systemDefault(),
         locale: Locale = Locale.getDefault()
     ): HtmlImportParseResult {
@@ -70,13 +75,16 @@ object HistoryHtmlImporter {
 
         val backupMatch = BACKUP_SCRIPT_REGEX.find(html)
         if (backupMatch != null) {
-            return parseEmbeddedJson(backupMatch.groupValues[1])
+            return parseEmbeddedJson(backupMatch.groupValues[1], existingCustomEmotions)
         }
 
-        return parseLegacyHtml(html, zoneId, locale)
+        return parseLegacyHtml(html, existingCustomEmotions, zoneId, locale)
     }
 
-    private fun parseEmbeddedJson(rawJson: String): HtmlImportParseResult {
+    private fun parseEmbeddedJson(
+        rawJson: String,
+        existingCustomEmotions: List<CustomEmotion>
+    ): HtmlImportParseResult {
         val root = runCatching { JSONObject(rawJson.trim()) }.getOrNull()
             ?: return HtmlImportParseResult.Error("The FeelFile backup data in this HTML file is corrupted.")
 
@@ -87,6 +95,77 @@ object HistoryHtmlImporter {
 
         val entriesArray = root.optJSONArray("entries")
             ?: return HtmlImportParseResult.Error("No entries block found in this FeelFile backup.")
+
+        val knownIds = existingCustomEmotions.mapTo(HashSet()) { it.id }
+        val customByNormalizedLabel = existingCustomEmotions
+            .associateBy { EmotionCatalog.normalizeLabel(it.label) }
+            .toMutableMap()
+        val validCustomIds = existingCustomEmotions.mapTo(HashSet()) { it.id }
+        val idRemap = HashMap<String, String>()
+        val newCustomEmotions = ArrayList<CustomEmotion>()
+        val fallbackIconName = CustomEmotionIconCatalog.allIcons.first().drawableName
+
+        val customArray = root.optJSONArray("customEmotions")
+        if (customArray != null) {
+            for (i in 0 until customArray.length()) {
+                val obj = customArray.optJSONObject(i) ?: continue
+                val rawId = obj.optString("id", "").trim()
+                val label = obj.optString("label", "").trim()
+                val categoryName = obj.optString("category", "").trim()
+                val rawIconName = obj.optString("iconDrawableName", "").trim()
+                val createdAtMillis = obj.optLong("createdAtMillis", 0L)
+                if (label.isEmpty()) continue
+
+                val category = runCatching { EmotionCategory.valueOf(categoryName) }.getOrNull()
+                    ?: continue
+
+                val builtInByLabel = EmotionCatalog.byLabel(label)
+                if (builtInByLabel != null) {
+                    if (rawId.isNotEmpty()) {
+                        idRemap[rawId] = builtInByLabel.id
+                    }
+                    continue
+                }
+
+                val normalizedLabel = EmotionCatalog.normalizeLabel(label)
+                val existingByLabel = customByNormalizedLabel[normalizedLabel]
+                if (existingByLabel != null) {
+                    if (rawId.isNotEmpty()) {
+                        idRemap[rawId] = existingByLabel.id
+                    }
+                    continue
+                }
+
+                val resolvedIconName = CustomEmotionIconCatalog.byDrawableName(rawIconName)?.drawableName
+                    ?: fallbackIconName
+
+                val finalId = if (
+                    rawId.isNotEmpty() &&
+                    ',' !in rawId &&
+                    EmotionCatalog.byId(rawId) == null &&
+                    rawId !in knownIds
+                ) {
+                    rawId
+                } else {
+                    EmotionCatalog.generateCustomEmotionId(label, knownIds)
+                }
+
+                val importedCustom = CustomEmotion(
+                    id = finalId,
+                    label = label,
+                    iconDrawableName = resolvedIconName,
+                    category = category,
+                    createdAtMillis = if (createdAtMillis > 0L) createdAtMillis else System.currentTimeMillis()
+                )
+                knownIds.add(finalId)
+                validCustomIds.add(finalId)
+                customByNormalizedLabel[normalizedLabel] = importedCustom
+                if (rawId.isNotEmpty()) {
+                    idRemap[rawId] = finalId
+                }
+                newCustomEmotions.add(importedCustom)
+            }
+        }
 
         val parsed = ArrayList<ImportedFeelEntry>(entriesArray.length())
         var skipped = 0
@@ -108,7 +187,9 @@ object HistoryHtmlImporter {
             val validIds = LinkedHashSet<String>()
             for (j in 0 until idsArray.length()) {
                 val rawId = idsArray.optString(j, "").trim()
-                val canonicalId = EmotionCatalog.byId(rawId)?.id
+                val mappedId = idRemap[rawId] ?: rawId
+                val canonicalId = EmotionCatalog.byId(mappedId)?.id
+                    ?: mappedId.takeIf { it in validCustomIds }
                 if (canonicalId != null) {
                     validIds.add(canonicalId)
                 }
@@ -134,12 +215,14 @@ object HistoryHtmlImporter {
         return HtmlImportParseResult.Success(
             entries = parsed,
             format = HtmlImportFormat.EMBEDDED_JSON,
-            skippedEntryCount = skipped
+            skippedEntryCount = skipped,
+            customEmotions = newCustomEmotions
         )
     }
 
     private fun parseLegacyHtml(
         html: String,
+        existingCustomEmotions: List<CustomEmotion>,
         zoneId: ZoneId,
         locale: Locale
     ): HtmlImportParseResult {
@@ -148,6 +231,9 @@ object HistoryHtmlImporter {
             return HtmlImportParseResult.Error("This file does not appear to be a FeelFile HTML export.")
         }
 
+        val customByNormalizedLabel = existingCustomEmotions
+            .map(CustomEmotion::toEmotion)
+            .associateBy { EmotionCatalog.normalizeLabel(it.label) }
         val formatters = buildLegacyDateFormatters(locale)
         val parsed = ArrayList<ImportedFeelEntry>(articleMatches.size)
         var skipped = 0
@@ -168,7 +254,7 @@ object HistoryHtmlImporter {
             val validIds = LinkedHashSet<String>()
             LEGACY_BADGE_REGEX.findAll(chipScope).forEach { badgeMatch ->
                 val label = cleanHtmlText(badgeMatch.groupValues[1])
-                val canonicalId = EmotionCatalog.byLabel(label)?.id
+                val canonicalId = EmotionCatalog.resolveByLabel(label, customByNormalizedLabel)?.id
                 if (canonicalId != null) {
                     validIds.add(canonicalId)
                 }

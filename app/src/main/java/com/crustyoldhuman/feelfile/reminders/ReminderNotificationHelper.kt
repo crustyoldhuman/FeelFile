@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.crustyoldhuman.feelfile.MainActivity
+import com.crustyoldhuman.feelfile.R
 
 object ReminderNotificationHelper {
 
@@ -66,7 +67,7 @@ object ReminderNotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(R.drawable.ic_notification_feelfile)
             .setContentTitle(REMINDER_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

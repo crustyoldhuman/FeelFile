@@ -274,7 +274,8 @@ private fun ReminderCreatorCard(
     modifier: Modifier = Modifier
 ) {
     OutlinedCard(
-        colors = FeelFileCardDefaults.outlinedCardColors(),
+        colors = FeelFileCardDefaults.accentOutlinedCardColors(),
+        border = FeelFileCardDefaults.accentCardBorder(),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(

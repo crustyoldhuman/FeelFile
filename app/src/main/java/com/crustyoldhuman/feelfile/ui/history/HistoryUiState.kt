@@ -8,8 +8,8 @@ import com.crustyoldhuman.feelfile.model.EmotionCategory
 import java.time.LocalDate
 
 enum class HistoryTab(val label: String) {
-    ENTRIES("Entries"),
-    TRENDS("Trends")
+    TRENDS("Trends"),
+    ENTRIES("Entries")
 }
 
 enum class TrendsRangeMode(val label: String) {
@@ -34,6 +34,9 @@ data class HistoryEntryItem(
     val id: Long,
     val formattedDateTime: String,
     val emotions: List<Emotion>,
+    val positiveCount: Int = 0,
+    val neutralCount: Int = 0,
+    val negativeCount: Int = 0,
     val weekConnector: WeekConnectorPosition = WeekConnectorPosition.STANDALONE,
     val weekProgress: Float = 0f
 )
@@ -82,6 +85,7 @@ data class HistoryTrendsData(
     val positiveToNegativeRatio: String,
     val positiveToNeutralRatio: String,
     val emotionFrequencies: List<EmotionTrendItem>,
+    val unfeltEmotions: List<Emotion>,
     val activityGranularity: TrendsActivityGranularity,
     val activityBreakdown: List<ActivityTrendItem>
 )
@@ -92,7 +96,8 @@ data class HistoryImportPreview(
     val duplicateCount: Int,
     val skippedEntryCount: Int,
     val dateSpan: String,
-    val isLegacyFormat: Boolean
+    val isLegacyFormat: Boolean,
+    val newCustomEmotionsCount: Int = 0
 )
 
 data class HistoryStatusDialogState(
@@ -101,7 +106,7 @@ data class HistoryStatusDialogState(
 )
 
 data class HistoryUiState(
-    val selectedTab: HistoryTab = HistoryTab.ENTRIES,
+    val selectedTab: HistoryTab = HistoryTab.TRENDS,
     val monthGroups: List<HistoryMonthGroup> = emptyList(),
     val expandedMonthKeys: Set<String> = emptySet(),
     val expandedEntryIds: Set<Long> = emptySet(),
@@ -120,6 +125,7 @@ data class HistoryUiState(
     val isTrendsRangeExpanded: Boolean = true,
     val isTrendsActivityExpanded: Boolean = true,
     val isTrendsEmotionFrequencyExpanded: Boolean = true,
+    val isTrendsUnfeltEmotionsExpanded: Boolean = false,
     val isExportDialogVisible: Boolean = false,
     val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
     val exportAmountText: String = "1",

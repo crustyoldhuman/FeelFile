@@ -3,6 +3,7 @@
 package com.crustyoldhuman.feelfile.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -13,7 +14,9 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -114,4 +117,33 @@ object FeelFileCardDefaults {
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = CONTAINER_ALPHA),
         contentColor = MaterialTheme.colorScheme.onSurface
     )
+
+    @Composable
+    fun accentContainerColor(): Color {
+        val baseSurface = MaterialTheme.colorScheme.surface
+        val adjusted = if (isSystemInDarkTheme()) {
+            lerp(baseSurface, Color.White, 0.18f)
+        } else {
+            lerp(baseSurface, Color.Black, 0.06f)
+        }
+        return adjusted.copy(alpha = CONTAINER_ALPHA)
+    }
+
+    @Composable
+    fun accentBorderColor(): Color {
+        return if (isSystemInDarkTheme()) {
+            lerp(MaterialTheme.colorScheme.outlineVariant, Color.Black, 0.285f)
+        } else {
+            lerp(MaterialTheme.colorScheme.outlineVariant, Color.Black, 0.14f)
+        }
+    }
+
+    @Composable
+    fun accentOutlinedCardColors(): CardColors = CardDefaults.outlinedCardColors(
+        containerColor = accentContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface
+    )
+
+    @Composable
+    fun accentCardBorder(): BorderStroke = BorderStroke(1.dp, accentBorderColor())
 }

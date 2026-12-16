@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
 import com.crustyoldhuman.feelfile.data.GitHubUpdateChecker
+import com.crustyoldhuman.feelfile.ui.common.PendingFiledFeelsAnimation
+import com.crustyoldhuman.feelfile.ui.common.QueuedFeelingAnimationItem
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,13 +27,13 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private var updateCheckJob: Job? = null
+    private var nextFiledAnimationId: Long = 0L
 
     fun checkForUpdatesIfDue() {
         if (updateCheckJob?.isActive == true) return
         val nowMillis = System.currentTimeMillis()
         val lastCheckMillis = repository.getLastUpdateCheckTimeMillis()
-        if (lastCheckMillis > 0L &&
-            nowMillis >= lastCheckMillis &&
+        if (lastCheckMillis in 1L..nowMillis &&
             nowMillis - lastCheckMillis < UPDATE_CHECK_INTERVAL_MILLIS
         ) {
             return
@@ -53,6 +55,7 @@ class HomeViewModel(
         _uiState.update {
             it.copy(
                 activeDestination = HomeDestination.FILE_FEELS,
+                pendingFiledAnimation = null,
                 isInfoDialogVisible = false,
                 isLicenseDialogVisible = false
             )
@@ -63,6 +66,7 @@ class HomeViewModel(
         _uiState.update {
             it.copy(
                 activeDestination = HomeDestination.HISTORY,
+                pendingFiledAnimation = null,
                 isInfoDialogVisible = false,
                 isLicenseDialogVisible = false
             )
@@ -73,6 +77,7 @@ class HomeViewModel(
         _uiState.update {
             it.copy(
                 activeDestination = HomeDestination.REMINDERS,
+                pendingFiledAnimation = null,
                 isInfoDialogVisible = false,
                 isLicenseDialogVisible = false
             )
@@ -83,10 +88,38 @@ class HomeViewModel(
         _uiState.update { it.copy(activeDestination = HomeDestination.HOME) }
     }
 
+    fun onNavigateHomeWithFiledAnimation(items: List<QueuedFeelingAnimationItem>) {
+        val animation = if (items.isNotEmpty()) {
+            PendingFiledFeelsAnimation(
+                id = ++nextFiledAnimationId,
+                items = items
+            )
+        } else {
+            null
+        }
+        _uiState.update {
+            it.copy(
+                activeDestination = HomeDestination.HOME,
+                pendingFiledAnimation = animation
+            )
+        }
+    }
+
+    fun onFiledAnimationCompleted(animationId: Long) {
+        _uiState.update { current ->
+            if (current.pendingFiledAnimation?.id == animationId) {
+                current.copy(pendingFiledAnimation = null)
+            } else {
+                current
+            }
+        }
+    }
+
     fun onResetToHome() {
         _uiState.update {
             it.copy(
                 activeDestination = HomeDestination.HOME,
+                pendingFiledAnimation = null,
                 isInfoDialogVisible = false,
                 isLicenseDialogVisible = false
             )

@@ -7,6 +7,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.database.sqlite.transaction
+import com.crustyoldhuman.feelfile.model.CustomEmotion
+import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.model.FeelEntry
 import com.crustyoldhuman.feelfile.model.FeelReminder
 import java.time.DayOfWeek
@@ -30,6 +32,7 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
         createEntriesTimestampIndex(db)
         createRemindersTable(db)
+        createCustomEmotionsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -38,6 +41,9 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
         if (oldVersion < 3) {
             createEntriesTimestampIndex(db)
+        }
+        if (oldVersion < 4) {
+            createCustomEmotionsTable(db)
         }
     }
 
@@ -59,6 +65,20 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
                 $COL_HOUR INTEGER NOT NULL,
                 $COL_MINUTE INTEGER NOT NULL,
                 $COL_IS_ENABLED INTEGER NOT NULL DEFAULT 1
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun createCustomEmotionsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_CUSTOM_EMOTIONS (
+                $COL_CUSTOM_ID TEXT PRIMARY KEY,
+                $COL_CUSTOM_LABEL TEXT NOT NULL,
+                $COL_CUSTOM_ICON_DRAWABLE TEXT NOT NULL,
+                $COL_CUSTOM_CATEGORY TEXT NOT NULL,
+                $COL_CUSTOM_CREATED_AT INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -236,6 +256,160 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
     }
 
+    fun insertCustomEmotion(emotion: CustomEmotion): Boolean {
+        val values = ContentValues().apply {
+            put(COL_CUSTOM_ID, emotion.id)
+            put(COL_CUSTOM_LABEL, emotion.label)
+            put(COL_CUSTOM_ICON_DRAWABLE, emotion.iconDrawableName)
+            put(COL_CUSTOM_CATEGORY, emotion.category.name)
+            put(COL_CUSTOM_CREATED_AT, emotion.createdAtMillis)
+        }
+        return writableDatabase.insertWithOnConflict(
+            TABLE_CUSTOM_EMOTIONS,
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_IGNORE
+        ) != -1L
+    }
+
+    fun insertCustomEmotions(emotions: List<CustomEmotion>): Int {
+        if (emotions.isEmpty()) return 0
+        return writableDatabase.transaction {
+            var insertedCount = 0
+            val values = ContentValues()
+            emotions.forEach { emotion ->
+                values.clear()
+                values.put(COL_CUSTOM_ID, emotion.id)
+                values.put(COL_CUSTOM_LABEL, emotion.label)
+                values.put(COL_CUSTOM_ICON_DRAWABLE, emotion.iconDrawableName)
+                values.put(COL_CUSTOM_CATEGORY, emotion.category.name)
+                values.put(COL_CUSTOM_CREATED_AT, emotion.createdAtMillis)
+                if (insertWithOnConflict(
+                        TABLE_CUSTOM_EMOTIONS,
+                        null,
+                        values,
+                        SQLiteDatabase.CONFLICT_IGNORE
+                    ) != -1L
+                ) {
+                    insertedCount++
+                }
+            }
+            insertedCount
+        }
+    }
+
+    fun updateCustomEmotion(emotion: CustomEmotion): Boolean {
+        val values = ContentValues().apply {
+            put(COL_CUSTOM_LABEL, emotion.label)
+            put(COL_CUSTOM_ICON_DRAWABLE, emotion.iconDrawableName)
+            put(COL_CUSTOM_CATEGORY, emotion.category.name)
+        }
+        return writableDatabase.update(
+            TABLE_CUSTOM_EMOTIONS,
+            values,
+            "$COL_CUSTOM_ID = ?",
+            arrayOf(emotion.id)
+        ) > 0
+    }
+
+    fun deleteCustomEmotion(id: String): Boolean {
+        return writableDatabase.delete(
+            TABLE_CUSTOM_EMOTIONS,
+            "$COL_CUSTOM_ID = ?",
+            arrayOf(id)
+        ) > 0
+    }
+
+    fun reconcileCustomEmotionsWithOfficial(idReplacements: Map<String, String>) {
+        if (idReplacements.isEmpty()) return
+        writableDatabase.transaction {
+            val updates = mutableListOf<Pair<Long, String>>()
+            val cursor = query(
+                TABLE_ENTRIES,
+                arrayOf(COL_ID, COL_EMOTION_IDS),
+                null,
+                null,
+                null,
+                null,
+                null
+            )
+            cursor.use {
+                val idIndex = it.getColumnIndexOrThrow(COL_ID)
+                val emotionIdsIndex = it.getColumnIndexOrThrow(COL_EMOTION_IDS)
+                while (it.moveToNext()) {
+                    val rawIds = it.getString(emotionIdsIndex)
+                    if (rawIds.isBlank()) continue
+                    val ids = rawIds.split(",")
+                    if (ids.any { token -> token in idReplacements }) {
+                        val remapped = ids.map { token -> idReplacements[token] ?: token }.distinct()
+                        updates.add(it.getLong(idIndex) to remapped.joinToString(","))
+                    }
+                }
+            }
+
+            val values = ContentValues()
+            updates.forEach { (entryId, updatedIds) ->
+                values.clear()
+                values.put(COL_EMOTION_IDS, updatedIds)
+                update(
+                    TABLE_ENTRIES,
+                    values,
+                    "$COL_ID = ?",
+                    arrayOf(entryId.toString())
+                )
+            }
+
+            idReplacements.keys.forEach { customId ->
+                delete(
+                    TABLE_CUSTOM_EMOTIONS,
+                    "$COL_CUSTOM_ID = ?",
+                    arrayOf(customId)
+                )
+            }
+        }
+    }
+
+    fun getAllCustomEmotions(): List<CustomEmotion> {
+        val result = mutableListOf<CustomEmotion>()
+        val cursor = readableDatabase.query(
+            TABLE_CUSTOM_EMOTIONS,
+            arrayOf(
+                COL_CUSTOM_ID,
+                COL_CUSTOM_LABEL,
+                COL_CUSTOM_ICON_DRAWABLE,
+                COL_CUSTOM_CATEGORY,
+                COL_CUSTOM_CREATED_AT
+            ),
+            null,
+            null,
+            null,
+            null,
+            "$COL_CUSTOM_CREATED_AT ASC, $COL_CUSTOM_ID ASC"
+        )
+        cursor.use {
+            val idIndex = it.getColumnIndexOrThrow(COL_CUSTOM_ID)
+            val labelIndex = it.getColumnIndexOrThrow(COL_CUSTOM_LABEL)
+            val iconIndex = it.getColumnIndexOrThrow(COL_CUSTOM_ICON_DRAWABLE)
+            val categoryIndex = it.getColumnIndexOrThrow(COL_CUSTOM_CATEGORY)
+            val createdAtIndex = it.getColumnIndexOrThrow(COL_CUSTOM_CREATED_AT)
+            while (it.moveToNext()) {
+                val category = runCatching {
+                    EmotionCategory.valueOf(it.getString(categoryIndex))
+                }.getOrNull() ?: continue
+                result.add(
+                    CustomEmotion(
+                        id = it.getString(idIndex),
+                        label = it.getString(labelIndex),
+                        iconDrawableName = it.getString(iconIndex),
+                        category = category,
+                        createdAtMillis = it.getLong(createdAtIndex)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
     private fun parseDays(rawDays: String): Set<DayOfWeek> {
         if (rawDays.isBlank()) return emptySet()
         return rawDays.split(",")
@@ -245,7 +419,7 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "feelfile.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
         private const val TABLE_ENTRIES = "feel_entries"
         private const val IDX_ENTRIES_TIMESTAMP_ID = "idx_feel_entries_timestamp_id"
         private const val COL_ID = "id"
@@ -258,5 +432,12 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         private const val COL_HOUR = "hour"
         private const val COL_MINUTE = "minute"
         private const val COL_IS_ENABLED = "is_enabled"
+
+        private const val TABLE_CUSTOM_EMOTIONS = "custom_emotions"
+        private const val COL_CUSTOM_ID = "id"
+        private const val COL_CUSTOM_LABEL = "label"
+        private const val COL_CUSTOM_ICON_DRAWABLE = "icon_drawable_name"
+        private const val COL_CUSTOM_CATEGORY = "category"
+        private const val COL_CUSTOM_CREATED_AT = "created_at_millis"
     }
 }

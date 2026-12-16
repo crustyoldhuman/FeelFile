@@ -12,6 +12,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +70,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,14 +80,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -116,10 +123,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
+import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.ui.common.StaggeredRiseEntranceState
@@ -143,6 +152,8 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private const val UNFELT_GRID_COLUMNS = 4
 
 private class PendingMonthCollapseAnchor(
     val nonce: Long,
@@ -310,6 +321,7 @@ fun HistoryScreen(
     onToggleTrendsRangeExpand: () -> Unit,
     onToggleTrendsActivityExpand: () -> Unit,
     onToggleTrendsEmotionFrequencyExpand: () -> Unit,
+    onToggleTrendsUnfeltEmotionsExpand: () -> Unit,
     onOpenExportDialog: () -> Unit,
     onDismissExportDialog: () -> Unit,
     onExportUnitSelect: (ExportRangeUnit) -> Unit,
@@ -480,7 +492,7 @@ fun HistoryScreen(
                     val topGapPx = with(density) { 12.dp.toPx().roundToInt() }
                     val expandedHeaderBottomGapPx = with(density) { 10.dp.toPx().roundToInt() }
                     val fallbackHeaderBaseHeightPx = with(density) { 52.dp.toPx().roundToInt() }
-                    val fallbackEntryHeightPx = with(density) { 78.dp.toPx().roundToInt() }
+                    val fallbackEntryHeightPx = with(density) { 100.dp.toPx().roundToInt() }
                     val fallbackCollapseHeightPx = with(density) { 48.dp.toPx().roundToInt() }
                     val collapseTuckPx = with(density) { 16.dp.toPx() }
                     val revealSlidePx = with(density) { 20.dp.toPx() }
@@ -936,6 +948,17 @@ fun HistoryScreen(
                                 Text(text = "Finished Editing")
                             }
                         }
+
+                        ScrollToTopButton(
+                            listState = entriesListState,
+                            minItemIndex = 3,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(
+                                    end = 16.dp,
+                                    bottom = if (uiState.isEditMode) 84.dp else 20.dp
+                                )
+                        )
                     }
                 }
 
@@ -952,13 +975,15 @@ fun HistoryScreen(
                         isRangeExpanded = uiState.isTrendsRangeExpanded,
                         isActivityExpanded = uiState.isTrendsActivityExpanded,
                         isEmotionFrequencyExpanded = uiState.isTrendsEmotionFrequencyExpanded,
+                        isUnfeltEmotionsExpanded = uiState.isTrendsUnfeltEmotionsExpanded,
                         onRangeModeSelect = onTrendsRangeModeSelect,
                         onAmountTextChange = onTrendsAmountTextChange,
                         onAmountStep = onTrendsAmountStep,
                         onOpenDatePicker = onOpenTrendsDatePicker,
                         onToggleRangeExpand = onToggleTrendsRangeExpand,
                         onToggleActivityExpand = onToggleTrendsActivityExpand,
-                        onToggleEmotionFrequencyExpand = onToggleTrendsEmotionFrequencyExpand
+                        onToggleEmotionFrequencyExpand = onToggleTrendsEmotionFrequencyExpand,
+                        onToggleUnfeltEmotionsExpand = onToggleTrendsUnfeltEmotionsExpand
                     )
                 }
             }
@@ -1093,6 +1118,18 @@ private fun ImportHistoryConfirmationDialog(
                     )
                 }
 
+                if (preview.newCustomEmotionsCount > 0) {
+                    val customWord = if (preview.newCustomEmotionsCount == 1) {
+                        "custom feeling"
+                    } else {
+                        "custom feelings"
+                    }
+                    Text(
+                        text = "${preview.newCustomEmotionsCount} new $customWord will also be restored.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
                 if (preview.skippedEntryCount > 0) {
                     val skippedWord = if (preview.skippedEntryCount == 1) "entry" else "entries"
                     Text(
@@ -1118,27 +1155,29 @@ private fun ImportHistoryConfirmationDialog(
             }
         },
         confirmButton = {
-            if (preview.newEntriesCount > 0) {
+            val hasAnythingToImport = preview.newEntriesCount > 0 || preview.newCustomEmotionsCount > 0
+            if (hasAnythingToImport) {
                 Button(
                     onClick = onConfirmImport,
                     enabled = !isImporting
                 ) {
                     Text(
-                        text = if (isImporting) {
-                            "Importing..."
-                        } else {
-                            "Import ${preview.newEntriesCount}"
+                        text = when {
+                            isImporting -> "Importing..."
+                            preview.newEntriesCount > 0 -> "Import ${preview.newEntriesCount}"
+                            else -> "Import"
                         }
                     )
                 }
             }
         },
         dismissButton = {
+            val hasAnythingToImport = preview.newEntriesCount > 0 || preview.newCustomEmotionsCount > 0
             TextButton(
                 onClick = onDismiss,
                 enabled = !isImporting
             ) {
-                Text(text = if (preview.newEntriesCount > 0) "Cancel" else "Close")
+                Text(text = if (hasAnythingToImport) "Cancel" else "Close")
             }
         }
     )
@@ -1507,6 +1546,7 @@ private fun HistoryTrendsContent(
     isRangeExpanded: Boolean,
     isActivityExpanded: Boolean,
     isEmotionFrequencyExpanded: Boolean,
+    isUnfeltEmotionsExpanded: Boolean,
     onRangeModeSelect: (TrendsRangeMode) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
@@ -1514,6 +1554,7 @@ private fun HistoryTrendsContent(
     onToggleRangeExpand: () -> Unit,
     onToggleActivityExpand: () -> Unit,
     onToggleEmotionFrequencyExpand: () -> Unit,
+    onToggleUnfeltEmotionsExpand: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cardColors = FeelFileCardDefaults.outlinedCardColors()
@@ -1531,23 +1572,36 @@ private fun HistoryTrendsContent(
     } else {
         0
     }
+    val freqCount = trendsData?.emotionFrequencies?.size ?: 0
+    val freqVisibleItemCount = if (freqCount > 0) {
+        1 + if (isEmotionFrequencyExpanded) freqCount else 0
+    } else {
+        0
+    }
+    val unfeltRows = remember(trendsData?.unfeltEmotions) {
+        trendsData?.unfeltEmotions?.chunked(UNFELT_GRID_COLUMNS).orEmpty()
+    }
     val activityGroupIndex = 3
     val freqGroupIndex = if (activityCount > 0) 4 else 3
+    val unfeltGroupIndex = freqGroupIndex + if (freqCount > 0) 1 else 0
     val firstAnimatedGroupIndex = remember {
         val firstVisibleItem = listState.firstVisibleItemIndex
+        val freqStartItem = 3 + activityVisibleItemCount
         when {
             firstVisibleItem <= 2 -> firstVisibleItem
-            activityVisibleItemCount > 0 && firstVisibleItem < 3 + activityVisibleItemCount -> activityGroupIndex
-            else -> freqGroupIndex
+            activityVisibleItemCount > 0 && firstVisibleItem < freqStartItem -> activityGroupIndex
+            freqVisibleItemCount > 0 && firstVisibleItem < freqStartItem + freqVisibleItemCount -> freqGroupIndex
+            else -> unfeltGroupIndex
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp)
-    ) {
-        item(key = "trends_range_selector", contentType = "trends_range") {
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp)
+        ) {
+            item(key = "trends_range_selector", contentType = "trends_range") {
             TrendsRangeSelectorCard(
                 rangeMode = rangeMode,
                 amountText = amountText,
@@ -1775,8 +1829,154 @@ private fun HistoryTrendsContent(
                         }
                     }
                 }
+
+                val unfeltSliceEntrance = Modifier.staggeredRiseEntrance(
+                    state = entranceState,
+                    staggerIndex = unfeltGroupIndex - firstAnimatedGroupIndex,
+                    animateVerticalScale = false
+                )
+                val meetsUnfeltMinimum = trendsData.totalFeelsLogged >= HistoryViewModel.MIN_FEELS_FOR_UNFELT
+                val unfeltCountLabel = if (!meetsUnfeltMinimum) {
+                    "${trendsData.totalFeelsLogged}/${HistoryViewModel.MIN_FEELS_FOR_UNFELT} feels"
+                } else {
+                    val unfeltCount = trendsData.unfeltEmotions.size
+                    if (unfeltCount == 1) "1 emotion" else "$unfeltCount emotions"
+                }
+
+                item(
+                    key = "trends_unfelt_emotions_header",
+                    contentType = "trends_section_header"
+                ) {
+                    LazyCardSlice(
+                        position = if (isUnfeltEmotionsExpanded) {
+                            LazyCardSlicePosition.TOP
+                        } else {
+                            LazyCardSlicePosition.SINGLE
+                        },
+                        cardColors = cardColors,
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = itemFadeInSpec,
+                                placementSpec = itemPlacementSpec,
+                                fadeOutSpec = itemFadeOutSpec
+                            )
+                            .then(unfeltSliceEntrance)
+                            .padding(top = 12.dp)
+                    ) {
+                        TrendsCollapsibleSectionHeader(
+                            title = "Feelings Not Felt",
+                            countLabel = unfeltCountLabel,
+                            isExpanded = isUnfeltEmotionsExpanded,
+                            onClick = onToggleUnfeltEmotionsExpand
+                        )
+                    }
+                }
+
+                if (isUnfeltEmotionsExpanded) {
+                    when {
+                        !meetsUnfeltMinimum -> {
+                            item(
+                                key = "trends_unfelt_emotions_insufficient",
+                                contentType = "trends_unfelt_message"
+                            ) {
+                                LazyCardSlice(
+                                    position = LazyCardSlicePosition.BOTTOM,
+                                    cardColors = cardColors,
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = itemFadeInSpec,
+                                            placementSpec = itemPlacementSpec,
+                                            fadeOutSpec = itemFadeOutSpec
+                                        )
+                                        .then(unfeltSliceEntrance)
+                                ) {
+                                    Text(
+                                        text = "This data trend requires a minimum of ${HistoryViewModel.MIN_FEELS_FOR_UNFELT} feels logged to calculate (${trendsData.totalFeelsLogged}/${HistoryViewModel.MIN_FEELS_FOR_UNFELT}). Widen your time range above, or come back after making more entries.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            bottom = 16.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        unfeltRows.isEmpty() -> {
+                            item(
+                                key = "trends_unfelt_emotions_none",
+                                contentType = "trends_unfelt_message"
+                            ) {
+                                LazyCardSlice(
+                                    position = LazyCardSlicePosition.BOTTOM,
+                                    cardColors = cardColors,
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = itemFadeInSpec,
+                                            placementSpec = itemPlacementSpec,
+                                            fadeOutSpec = itemFadeOutSpec
+                                        )
+                                        .then(unfeltSliceEntrance)
+                                ) {
+                                    Text(
+                                        text = "You've felt every emotion in this time frame!",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            bottom = 16.dp
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            val lastUnfeltRowIndex = unfeltRows.lastIndex
+                            itemsIndexed(
+                                items = unfeltRows,
+                                key = { _, row -> "unfelt_row_${row.first().id}" },
+                                contentType = { _, _ -> "trends_unfelt_emotion_row" }
+                            ) { index, rowEmotions ->
+                                val isLast = index == lastUnfeltRowIndex
+                                LazyCardSlice(
+                                    position = if (isLast) {
+                                        LazyCardSlicePosition.BOTTOM
+                                    } else {
+                                        LazyCardSlicePosition.MIDDLE
+                                    },
+                                    cardColors = cardColors,
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = itemFadeInSpec,
+                                            placementSpec = itemPlacementSpec,
+                                            fadeOutSpec = itemFadeOutSpec
+                                        )
+                                        .then(unfeltSliceEntrance)
+                                ) {
+                                    TrendsUnfeltEmotionRow(
+                                        emotions = rowEmotions,
+                                        isLast = isLast
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+        }
+
+        ScrollToTopButton(
+            listState = listState,
+            minItemIndex = 2,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 20.dp)
+        )
     }
 }
 
@@ -2114,6 +2314,10 @@ private fun TrendsOverviewCard(
 ) {
     val locale = Locale.getDefault()
     val avgFormatted = String.format(locale, "%.1f", trendsData.averageFeelsPerEntry)
+    val topEmotions = remember(trendsData.emotionFrequencies) {
+        trendsData.emotionFrequencies.take(3)
+    }
+    val kpiDividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
 
     OutlinedCard(
         colors = cardColors,
@@ -2125,87 +2329,175 @@ private fun TrendsOverviewCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Overview",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = trendsData.rangeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 Text(
-                    text = "Overview",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = trendsData.rangeLabel,
-                    style = MaterialTheme.typography.labelMedium,
+                    text = trendsData.includedDateSpan,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TrendStatTile(
-                    label = "Entries",
+                OverviewKpiColumn(
                     value = trendsData.totalEntries.toString(),
+                    label = "Entries",
                     modifier = Modifier.weight(1f)
                 )
-                TrendStatTile(
-                    label = "Total Feels",
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(28.dp)
+                        .background(kpiDividerColor)
+                )
+                OverviewKpiColumn(
                     value = trendsData.totalFeelsLogged.toString(),
+                    label = "Total Feels",
+                    modifier = Modifier.weight(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(28.dp)
+                        .background(kpiDividerColor)
+                )
+                OverviewKpiColumn(
+                    value = avgFormatted,
+                    label = "Avg / Entry",
                     modifier = Modifier.weight(1f)
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TrendStatTile(
-                    label = "Avg / Entry",
-                    value = avgFormatted,
-                    modifier = Modifier.weight(1f)
-                )
-                TrendStatTile(
-                    label = "Included Dates",
-                    value = trendsData.includedDateSpan,
-                    modifier = Modifier.weight(1f)
-                )
+            if (topEmotions.isNotEmpty()) {
+                HorizontalDivider()
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Top Feels",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (index in 0 until 3) {
+                            val item = topEmotions.getOrNull(index)
+                            if (item != null) {
+                                OverviewTopEmotionChip(
+                                    item = item,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TrendStatTile(
-    label: String,
+private fun OverviewKpiColumn(
     value: String,
+    label: String,
     modifier: Modifier = Modifier
 ) {
-    val tileColor = if (isSystemInDarkTheme()) {
-        lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.30f)
-    } else {
-        lerp(MaterialTheme.colorScheme.surfaceVariant, Color.Black, 0.06f)
-    }.copy(alpha = 0.55f)
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun OverviewTopEmotionChip(
+    item: EmotionTrendItem,
+    modifier: Modifier = Modifier
+) {
+    val visual = categoryVisualColors(item.emotion.category)
 
     Surface(
         shape = RoundedCornerShape(10.dp),
-        color = tileColor,
+        color = visual.badgeBackground,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, visual.barFill.copy(alpha = 0.35f)),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                EmotionIconImage(
+                    iconRes = item.emotion.iconRes,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "${item.count}×",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = visual.badgeContent,
+                    maxLines = 1
+                )
+            }
+
             Text(
-                text = label,
+                text = item.emotion.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -2224,6 +2516,10 @@ private fun TrendsMoodBalanceCard(
         .firstOrNull { it.category == EmotionCategory.NEUTRAL }?.count ?: 0
     val negativeCount = trendsData.categoryStats
         .firstOrNull { it.category == EmotionCategory.NEGATIVE }?.count ?: 0
+
+    val positiveColor = categoryVisualColors(EmotionCategory.POSITIVE).barFill
+    val neutralColor = categoryVisualColors(EmotionCategory.NEUTRAL).barFill
+    val negativeColor = categoryVisualColors(EmotionCategory.NEGATIVE).barFill
 
     OutlinedCard(
         colors = cardColors,
@@ -2247,14 +2543,17 @@ private fun TrendsMoodBalanceCard(
                 height = 12.dp
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 trendsData.categoryStats.forEach { stat ->
                     val visual = categoryVisualColors(stat.category)
                     val pctText = String.format(locale, "%.1f%%", stat.percentage)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
@@ -2265,14 +2564,17 @@ private fun TrendsMoodBalanceCard(
                                 text = stat.category.displayName,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
 
                         Text(
                             text = "${stat.count} ($pctText)",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1
                         )
                     }
                 }
@@ -2280,21 +2582,96 @@ private fun TrendsMoodBalanceCard(
 
             HorizontalDivider()
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TrendStatTile(
+                RatioSplitBarRow(
                     label = "Positive : Negative",
-                    value = trendsData.positiveToNegativeRatio,
-                    modifier = Modifier.weight(1f)
+                    ratioValue = trendsData.positiveToNegativeRatio,
+                    segments = listOf(
+                        positiveCount to positiveColor,
+                        negativeCount to negativeColor
+                    )
                 )
-                TrendStatTile(
+
+                RatioSplitBarRow(
                     label = "Positive : Neutral",
-                    value = trendsData.positiveToNeutralRatio,
-                    modifier = Modifier.weight(1f)
+                    ratioValue = trendsData.positiveToNeutralRatio,
+                    segments = listOf(
+                        positiveCount to positiveColor,
+                        neutralCount to neutralColor
+                    )
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RatioSplitBarRow(
+    label: String,
+    ratioValue: String,
+    segments: List<Pair<Int, Color>>,
+    modifier: Modifier = Modifier
+) {
+    val total = segments.sumOf { it.first }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = ratioValue,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (total > 0) {
+                    segments.forEach { (count, color) ->
+                        if (count > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(count.toFloat())
+                                    .fillMaxSize()
+                                    .background(color)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .width(1.dp)
+                    .height(10.dp)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
+            )
         }
     }
 }
@@ -2475,6 +2852,73 @@ private fun TrendsEmotionFrequencyRow(
 }
 
 @Composable
+private fun TrendsUnfeltEmotionRow(
+    emotions: List<Emotion>,
+    isLast: Boolean
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 12.dp,
+                end = 12.dp,
+                bottom = if (isLast) 16.dp else 6.dp
+            ),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (slotIndex in 0 until UNFELT_GRID_COLUMNS) {
+            val emotion = emotions.getOrNull(slotIndex)
+            if (emotion != null) {
+                TrendsUnfeltEmotionTile(
+                    emotion = emotion,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendsUnfeltEmotionTile(
+    emotion: Emotion,
+    modifier: Modifier = Modifier
+) {
+    val visual = categoryVisualColors(emotion.category)
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = visual.badgeBackground,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, visual.barFill.copy(alpha = 0.35f)),
+        modifier = modifier.aspectRatio(1f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            EmotionIconImage(
+                iconRes = emotion.iconRes,
+                modifier = Modifier.size(30.dp)
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = emotion.label,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun TrendsActivityBreakdownRow(
     period: ActivityTrendItem,
     isLast: Boolean
@@ -2529,8 +2973,113 @@ private fun TrendsActivityBreakdownRow(
     }
 }
 
-@Composable
-private fun BackArrowIcon(modifier: Modifier = Modifier) {
+    @Composable
+    private fun ScrollToTopButton(
+        listState: LazyListState,
+        minItemIndex: Int,
+        modifier: Modifier = Modifier
+    ) {
+        val coroutineScope = rememberCoroutineScope()
+        val minScrollOffsetPx = with(LocalDensity.current) { 160.dp.roundToPx() }
+        val isVisible by remember(listState, minItemIndex, minScrollOffsetPx) {
+            derivedStateOf {
+                listState.firstVisibleItemIndex >= minItemIndex ||
+                        (listState.firstVisibleItemIndex > 0 &&
+                                listState.firstVisibleItemScrollOffset >= minScrollOffsetPx)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isVisible,
+            enter = fadeIn() + scaleIn(),
+            exit = fadeOut() + scaleOut(),
+            modifier = modifier
+        ) {
+            SmallFloatingActionButton(
+                onClick = {
+                    coroutineScope.launch {
+                        listState.smoothScrollToTop()
+                    }
+                },
+                shape = CircleShape
+            ) {
+                ScrollToTopArrowIcon()
+            }
+        }
+    }
+
+private suspend fun LazyListState.smoothScrollToTop() {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    if (firstVisibleItemIndex > 15) {
+        scrollToItem(15)
+    }
+    scroll {
+        var lastFrameNanos = 0L
+        while (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) {
+            val consumed = withFrameNanos { frameNanos ->
+                val dt = if (lastFrameNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((frameNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNanos = frameNanos
+
+                val visibleItems = layoutInfo.visibleItemsInfo
+                val avgItemHeight = if (visibleItems.isNotEmpty()) {
+                    visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
+                } else {
+                    200f
+                }
+                val estimatedRemainingPx =
+                    firstVisibleItemIndex * avgItemHeight + firstVisibleItemScrollOffset
+                if (estimatedRemainingPx <= 0f) return@withFrameNanos 0f
+                val stepPx = (estimatedRemainingPx * 10f * dt)
+                    .coerceAtLeast(24f)
+                    .coerceAtMost(estimatedRemainingPx)
+                scrollBy(-stepPx)
+            }
+            if (consumed == 0f) break
+        }
+    }
+}
+
+    @Composable
+    private fun ScrollToTopArrowIcon(modifier: Modifier = Modifier) {
+        val iconColor = LocalContentColor.current
+        Canvas(
+            modifier = modifier
+                .size(22.dp)
+                .semantics { contentDescription = "Scroll to top" }
+        ) {
+            val strokeWidth = 2.4.dp.toPx()
+            val cx = size.width / 2f
+            val topY = size.height * 0.18f
+            val bottomY = size.height * 0.82f
+            val wingY = size.height * 0.44f
+            val leftX = size.width * 0.24f
+            val rightX = size.width * 0.76f
+
+            val path = Path().apply {
+                moveTo(cx, bottomY)
+                lineTo(cx, topY)
+                moveTo(leftX, wingY)
+                lineTo(cx, topY)
+                lineTo(rightX, wingY)
+            }
+            drawPath(
+                path = path,
+                color = iconColor,
+                style = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            )
+        }
+    }
+
+    @Composable
+    private fun BackArrowIcon(modifier: Modifier = Modifier) {
     val iconColor = LocalContentColor.current
     Canvas(
         modifier = modifier
@@ -2980,7 +3529,14 @@ private fun HistoryEntryCard(
                         text = entry.formattedDateTime,
                         style = MaterialTheme.typography.titleSmall
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                    StackedCategoryBar(
+                        positiveCount = entry.positiveCount,
+                        neutralCount = entry.neutralCount,
+                        negativeCount = entry.negativeCount,
+                        height = 12.dp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = feelCountText,
                         style = MaterialTheme.typography.bodySmall,
@@ -3057,6 +3613,9 @@ private fun HistoryScreenPreview() {
                                     EmotionCatalog.byId("calm"),
                                     EmotionCatalog.byId("anxious")
                                 ),
+                                positiveCount = 1,
+                                neutralCount = 1,
+                                negativeCount = 1,
                                 weekConnector = WeekConnectorPosition.START
                             ),
                             HistoryEntryItem(
@@ -3066,6 +3625,7 @@ private fun HistoryScreenPreview() {
                                     EmotionCatalog.byId("cozy"),
                                     EmotionCatalog.byId("relieved")
                                 ),
+                                positiveCount = 2,
                                 weekConnector = WeekConnectorPosition.END
                             )
                         )
@@ -3096,6 +3656,7 @@ private fun HistoryScreenPreview() {
             onToggleTrendsRangeExpand = {},
             onToggleTrendsActivityExpand = {},
             onToggleTrendsEmotionFrequencyExpand = {},
+            onToggleTrendsUnfeltEmotionsExpand = {},
             onOpenExportDialog = {},
             onDismissExportDialog = {},
             onExportUnitSelect = {},
