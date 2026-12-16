@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/ac28a9ef-8bd2-45a1-9b25-8940b406b73e" />
+  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/68b84317-643a-4b99-9bde-9e1d871fcd10" />
   FeelFile v1.1
 </h1>
 
