@@ -23,7 +23,7 @@ private const val SOUND_ASSET_FILE_NAME = "FileTone.wav"
 // Fallback minimum clip duration in milliseconds; updated from decoded FileTone.wav.
 private const val SOUND_DURATION_MS = 650
 private const val MAX_POLYPHONIC_VOICES = 16
-private const val SOUND_BASE_VOLUME = 0.85f
+private const val SOUND_BASE_VOLUME = 0.95f
 private const val AUDIO_BUFFER_MS = 50
 private const val WARMUP_SILENCE_MS = 140L
 private const val EDGE_FADE_IN_MS = 3f

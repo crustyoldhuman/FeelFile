@@ -42,6 +42,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -160,6 +161,7 @@ private class EmoteFlightParticle(
     val targetX: Float,
     val targetY: Float,
     val startTimeMs: Float,
+    val flightDurationMs: Float,
     val impactTimeMs: Float,
     val flashColor: Color,
     val flashCoreColor: Color
@@ -231,7 +233,11 @@ fun FiledFeelsAnimationOverlay(
             targetButtonRect.width > 0f &&
             targetButtonRect.height > 0f
 
-    val particles = remember(animation.id, isLayoutReady, overlaySize, targetButtonRect) {
+    val randomSeed = remember(animation.id) {
+        System.nanoTime() xor (animation.id * -7046029254386353131L)
+    }
+
+    val particles = remember(animation.id, randomSeed, isLayoutReady, overlaySize, targetButtonRect) {
         if (!isLayoutReady) {
             emptyList()
         } else {
@@ -239,7 +245,8 @@ fun FiledFeelsAnimationOverlay(
                 items = animation.items,
                 screenWidth = overlaySize.width.toFloat(),
                 screenHeight = overlaySize.height.toFloat(),
-                targetButtonRect = targetButtonRect
+                targetButtonRect = targetButtonRect,
+                random = Random(randomSeed)
             )
         }
     }
@@ -272,7 +279,8 @@ fun FiledFeelsAnimationOverlay(
             return@LaunchedEffect
         }
 
-        val lastImpactTimeMs = particles.last().impactTimeMs
+        val lastImpactTimeMs = particles.maxOf { it.impactTimeMs }
+        val lastSpawnTimeMs = particles.maxOf { it.startTimeMs }
         val totalDurationMs = lastImpactTimeMs + FLASH_DURATION_MS
         val playedSpawnSound = BooleanArray(particles.size)
         val soundVolumeScale = if (particles.size <= 3) {
@@ -318,7 +326,7 @@ fun FiledFeelsAnimationOverlay(
         }
 
         swirlPauseController?.setPaused(pauseToken, false)
-        val visualTimeAfterLastSpawnMs = (FLIGHT_DURATION_MS + FLASH_DURATION_MS) / animatorScale
+        val visualTimeAfterLastSpawnMs = (totalDurationMs - lastSpawnTimeMs) / animatorScale
         val remainingAudioTailMs =
             (FiledEmoteSoundPlayer.CLIP_DURATION_MS - visualTimeAfterLastSpawnMs).roundToInt()
         if (soundPlayerRef.instance != null && remainingAudioTailMs > 0) {
@@ -348,7 +356,8 @@ fun FiledFeelsAnimationOverlay(
             if (elapsedMs < particle.startTimeMs) continue
 
             if (elapsedMs < particle.impactTimeMs) {
-                val rawT = ((elapsedMs - particle.startTimeMs) / FLIGHT_DURATION_MS).coerceIn(0f, 1f)
+                val rawT = ((elapsedMs - particle.startTimeMs) / particle.flightDurationMs)
+                    .coerceIn(0f, 1f)
                 val posT = 1f - (1f - rawT).pow(1.85f)
                 val inv = 1f - posT
 
@@ -428,7 +437,8 @@ private fun buildParticles(
     items: List<QueuedFeelingAnimationItem>,
     screenWidth: Float,
     screenHeight: Float,
-    targetButtonRect: Rect
+    targetButtonRect: Rect,
+    random: Random
 ): List<EmoteFlightParticle> {
     val count = items.size
     if (count == 0) return emptyList()
@@ -439,20 +449,24 @@ private fun buildParticles(
         BASE_STAGGER_MS.coerceAtMost(MAX_STAGGER_WINDOW_MS / (count - 1))
     }
     val startSizePx = targetButtonRect.height * START_SIZE_BUTTON_HEIGHT_RATIO
-    val startY = screenHeight + startSizePx * 0.65f
-    val targetY = targetButtonRect.center.y
-    val controlY = startY + (targetY - startY) * 0.45f
 
     return items.mapIndexed { index, item ->
-        val spread = if (index == 0) {
+        val startX = screenWidth * random.nextFloatRange(0.10f, 0.90f)
+        val startY = screenHeight + startSizePx * random.nextFloatRange(0.55f, 0.90f)
+        val targetX = targetButtonRect.center.x +
+                random.nextFloatRange(-0.34f, 0.34f) * targetButtonRect.width
+        val targetY = targetButtonRect.center.y +
+                random.nextFloatRange(-0.18f, 0.18f) * targetButtonRect.height
+        val controlX = (startX + random.nextFloatRange(-0.32f, 0.32f) * screenWidth)
+            .coerceIn(screenWidth * 0.04f, screenWidth * 0.96f)
+        val controlY = startY + (targetY - startY) * random.nextFloatRange(0.28f, 0.68f)
+        val startTimeMs = if (index == 0) {
             0f
         } else {
-            (((index * 0.618034f + 0.5f) % 1f) * 2f) - 1f
+            (index * staggerMs + random.nextFloatRange(-staggerMs * 0.35f, staggerMs * 0.35f))
+                .coerceAtLeast(0f)
         }
-        val startX = screenWidth * 0.5f + spread * (screenWidth * 0.14f)
-        val controlX = startX + spread * (screenWidth * 0.12f)
-        val targetX = targetButtonRect.center.x + spread * (targetButtonRect.width * 0.24f)
-        val startTimeMs = index * staggerMs
+        val flightDurationMs = FLIGHT_DURATION_MS * random.nextFloatRange(0.86f, 1.16f)
         val flashColor = categoryFlashColor(item.category)
 
         EmoteFlightParticle(
@@ -464,11 +478,16 @@ private fun buildParticles(
             targetX = targetX,
             targetY = targetY,
             startTimeMs = startTimeMs,
-            impactTimeMs = startTimeMs + FLIGHT_DURATION_MS,
+            flightDurationMs = flightDurationMs,
+            impactTimeMs = startTimeMs + flightDurationMs,
             flashColor = flashColor,
             flashCoreColor = lerp(flashColor, Color.White, 0.45f)
         )
     }
+}
+
+private fun Random.nextFloatRange(min: Float, max: Float): Float {
+    return min + nextFloat() * (max - min)
 }
 
 private fun categoryFlashColor(category: EmotionCategory): Color {
