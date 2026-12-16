@@ -1,9 +1,9 @@
 <h1 align="center">
-  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/ac28a9ef-8bd2-45a1-9b25-8940b406b73e" />
-  FeelFile v1.1
+  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/68b84317-643a-4b99-9bde-9e1d871fcd10" />
+  FeelFile v1.2
 </h1>
 
-<p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.</p>
+<p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.<br>A highly polished and fully-featured journal to log and monitor your daily moods.</p>
 
 <p align=center>
 <img width="200" src="https://github.com/user-attachments/assets/117b005e-cdd4-4ada-b932-e61e5a9c5ccb" />
@@ -12,7 +12,8 @@
 ## Features
 
 ### Emotion Logging ("File your Feels")
-- **~100 Curated Emotions:** Organized into 3 categories — **30 Positive**, **20 Neutral**, and **50 Negative** — illustrated with bundled Microsoft Fluent 3D Emoji icons (MIT license).
+- **100+ Curated Emotions:** Organized into 3 categories — **30 Positive**, **20 Neutral**, and **50 Negative** — illustrated with bundled Microsoft Fluent 3D Emoji icons (MIT license).
+- **Custom Emotions:** Add any emotion you want! With over 350 built-in emotes to match your feeling.
 - **Multi-Select Entries:** Select as many emotions as you want for any entry. Record everything you feel.
 - **Dual Sort Modes:** Toggle between **Grouped** (similar emotions clumped together and separated by dividers) and **Alphabetical** (A–Z within each category), with "falling up" animated entry and saved preference across sessions.
 - **Collapsible Categories (Persisted):** If you had nothing but a bad day, just hide those pesky positive emotions entirely. Or vice-versa. 
@@ -30,6 +31,7 @@
 - **Overview Metrics:** General information about your entries
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
+- **Feelings Not Felt:** Sometimes, knowing what you're *not* feeling can be even more useful than dwelling on what you *are*.
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/77f5a5a0-ed5a-46eb-935e-7977682dd342" /></p>
 
@@ -43,7 +45,6 @@
 
 ### Check-In Reminders ("Set Reminders")
 - **Flexible Recurring Schedules:** Create multiple weekly reminders with multi-day Sun–Sat selectors, 12-hour hour/minute steppers, `:00` / `:15` / `:30` / `:45` quick presets, and AM/PM toggles.
-- **Remembered Day Defaults:** Defaults to all 7 days selected and remembers your last day selection across sessions.
 - **Individual Reminder Controls:** Toggle reminders on/off or delete them
 - **Direct-to-Logging Notifications:** Tapping a reminder notification opens FeelFile directly to the **File your Feels** screen
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
