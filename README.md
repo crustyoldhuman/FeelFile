@@ -12,7 +12,8 @@
 ## Features
 
 ### Emotion Logging ("File your Feels")
-- **~100 Curated Emotions:** Organized into 3 categories — **30 Positive**, **20 Neutral**, and **50 Negative** — illustrated with bundled Microsoft Fluent 3D Emoji icons (MIT license).
+- **100+ Curated Emotions:** Organized into 3 categories — **30 Positive**, **20 Neutral**, and **50 Negative** — illustrated with bundled Microsoft Fluent 3D Emoji icons (MIT license).
+- **Custom Emotions:** Add any emotion you want! With over 350 built-in emotes to match your feeling.
 - **Multi-Select Entries:** Select as many emotions as you want for any entry. Record everything you feel.
 - **Dual Sort Modes:** Toggle between **Grouped** (similar emotions clumped together and separated by dividers) and **Alphabetical** (A–Z within each category), with "falling up" animated entry and saved preference across sessions.
 - **Collapsible Categories (Persisted):** If you had nothing but a bad day, just hide those pesky positive emotions entirely. Or vice-versa. 
@@ -30,6 +31,7 @@
 - **Overview Metrics:** General information about your entries
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
+- **Feelings Not Felt:** Sometimes, what you're *not* feeling can be even more important than what you *are*.
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/77f5a5a0-ed5a-46eb-935e-7977682dd342" /></p>
 
