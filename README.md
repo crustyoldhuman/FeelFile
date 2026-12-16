@@ -31,7 +31,7 @@
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/49c45684-1942-487b-ad3f-bd20fe18beb5" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/77f5a5a0-ed5a-46eb-935e-7977682dd342" /></p>
 
 ### Offline HTML Export & Import
 - **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser, so you can easily send it to mental health professionals or anyone else. If other formats would be useful, let me know.
