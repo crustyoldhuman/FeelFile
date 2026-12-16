@@ -31,7 +31,7 @@
 - **Overview Metrics:** General information about your entries
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
-- **Feelings Not Felt:** Sometimes, what you're *not* feeling can be even more important than what you *are*.
+- **Feelings Not Felt:** Sometimes, knowing what you're *not* feeling can be even more useful than dwelling on what you *are*.
 
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/77f5a5a0-ed5a-46eb-935e-7977682dd342" /></p>
 
