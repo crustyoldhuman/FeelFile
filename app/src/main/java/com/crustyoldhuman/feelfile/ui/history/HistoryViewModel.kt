@@ -82,13 +82,10 @@ class HistoryViewModel(
         val endDate: LocalDate
     )
 
+    private val initialControls = createInitialControls()
     private val expandedMonthKeys = MutableStateFlow(setOf(YearMonth.now().toString()))
     private val expandedEntryIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val uiControls = MutableStateFlow(
-        HistoryUiControls(
-            isTrendsRangeExpanded = repository.isTrendsRangeExpanded()
-        )
-    )
+    private val uiControls = MutableStateFlow(initialControls)
     private var stagedExportHtml: String? = null
     private var stagedImportResult: HtmlImportParseResult.Success? = null
     private var skipDeleteConfirmation: Boolean = repository.shouldSkipDeleteConfirmation()
@@ -275,7 +272,13 @@ class HistoryViewModel(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = HistoryUiState()
+        initialValue = HistoryUiState(
+            trendsRangeMode = initialControls.trendsRangeMode,
+            trendsAmountText = initialControls.trendsAmountText,
+            trendsStartDate = initialControls.trendsStartDate,
+            trendsEndDate = initialControls.trendsEndDate,
+            isTrendsRangeExpanded = initialControls.isTrendsRangeExpanded
+        )
     )
 
     init {
@@ -288,6 +291,7 @@ class HistoryViewModel(
     fun resetExpandedState() {
         expandedMonthKeys.value = setOf(YearMonth.now().toString())
         expandedEntryIds.value = emptySet()
+        var sanitizedToPersist: HistoryUiControls? = null
         uiControls.update { current ->
             val sanitizedAmountText = when (current.trendsRangeMode) {
                 TrendsRangeMode.WEEKS -> {
@@ -310,8 +314,13 @@ class HistoryViewModel(
                 isTrendsActivityExpanded = true,
                 isTrendsEmotionFrequencyExpanded = true,
                 isTrendsUnfeltEmotionsExpanded = false
-            )
+            ).also { updated ->
+                if (sanitizedAmountText != current.trendsAmountText) {
+                    sanitizedToPersist = updated
+                }
+            }
         }
+        sanitizedToPersist?.let(::persistTrendsRange)
     }
 
     fun onToggleMonthExpand(yearMonthKey: String) {
@@ -331,6 +340,7 @@ class HistoryViewModel(
     }
 
     fun onTabSelected(tab: HistoryTab) {
+        var sanitizedToPersist: HistoryUiControls? = null
         uiControls.update { current ->
             if (tab == HistoryTab.TRENDS) {
                 val sanitizedAmountText = when (current.trendsRangeMode) {
@@ -354,7 +364,11 @@ class HistoryViewModel(
                     dontAskDeleteAgainChecked = false,
                     trendsAmountText = sanitizedAmountText,
                     trendsErrorMessage = null
-                )
+                ).also { updated ->
+                    if (sanitizedAmountText != current.trendsAmountText) {
+                        sanitizedToPersist = updated
+                    }
+                }
             } else {
                 current.copy(
                     selectedTab = tab,
@@ -362,11 +376,13 @@ class HistoryViewModel(
                 )
             }
         }
+        sanitizedToPersist?.let(::persistTrendsRange)
     }
 
     fun onTrendsRangeModeSelected(mode: TrendsRangeMode) {
+        var updatedControls: HistoryUiControls? = null
         uiControls.update { current ->
-            when (mode) {
+            val next = when (mode) {
                 TrendsRangeMode.WEEKS -> {
                     val parsed = current.trendsAmountText.toIntOrNull()
                     val adjusted = (parsed ?: 1).coerceIn(1, MAX_EXPORT_WEEKS)
@@ -394,11 +410,15 @@ class HistoryViewModel(
                     )
                 }
             }
+            updatedControls = next
+            next
         }
+        updatedControls?.let(::persistTrendsRange)
     }
 
     fun onTrendsAmountTextChanged(rawText: String) {
         val digitsOnly = rawText.filter { it.isDigit() }.take(MAX_MONTH_DIGITS)
+        var updatedControls: HistoryUiControls? = null
         uiControls.update { current ->
             val unit = when (current.trendsRangeMode) {
                 TrendsRangeMode.WEEKS -> ExportRangeUnit.WEEKS
@@ -409,11 +429,13 @@ class HistoryViewModel(
             current.copy(
                 trendsAmountText = digitsOnly,
                 trendsErrorMessage = error
-            )
+            ).also { updatedControls = it }
         }
+        updatedControls?.let(::persistTrendsRange)
     }
 
     fun onTrendsAmountStepped(delta: Int) {
+        var updatedControls: HistoryUiControls? = null
         uiControls.update { current ->
             val max = when (current.trendsRangeMode) {
                 TrendsRangeMode.WEEKS -> MAX_EXPORT_WEEKS
@@ -425,8 +447,9 @@ class HistoryViewModel(
             current.copy(
                 trendsAmountText = nextVal.toString(),
                 trendsErrorMessage = null
-            )
+            ).also { updatedControls = it }
         }
+        updatedControls?.let(::persistTrendsRange)
     }
 
     fun onOpenTrendsDatePicker(target: TrendsDatePickerTarget) {
@@ -438,8 +461,9 @@ class HistoryViewModel(
     }
 
     fun onTrendsDateSelected(target: TrendsDatePickerTarget, selectedDate: LocalDate) {
+        var updatedControls: HistoryUiControls? = null
         uiControls.update { current ->
-            when (target) {
+            val next = when (target) {
                 TrendsDatePickerTarget.START -> {
                     val adjustedEnd = if (selectedDate.isAfter(current.trendsEndDate)) {
                         selectedDate
@@ -465,7 +489,10 @@ class HistoryViewModel(
                     )
                 }
             }
+            updatedControls = next
+            next
         }
+        updatedControls?.let(::persistTrendsRange)
     }
 
     fun onToggleTrendsRangeExpand() {
@@ -970,6 +997,63 @@ class HistoryViewModel(
                         title = statusTitle,
                         message = statusMessage
                     )
+                )
+            }
+        }
+    }
+
+    private fun createInitialControls(): HistoryUiControls {
+        val savedRange = repository.getTrendsRangeSelection()
+        val initialMode = savedRange.modeName
+            ?.let { name -> runCatching { TrendsRangeMode.valueOf(name) }.getOrNull() }
+            ?: TrendsRangeMode.WEEKS
+        val maxAmount = if (initialMode == TrendsRangeMode.WEEKS) {
+            MAX_EXPORT_WEEKS
+        } else {
+            MAX_EXPORT_MONTHS
+        }
+        val initialAmount = (savedRange.amount ?: 1).coerceIn(1, maxAmount)
+        val initialEndDate = savedRange.endDate ?: LocalDate.now()
+        val rawStartDate = savedRange.startDate ?: initialEndDate.minusWeeks(1)
+        val initialStartDate = if (rawStartDate.isAfter(initialEndDate)) {
+            initialEndDate
+        } else {
+            rawStartDate
+        }
+        return HistoryUiControls(
+            trendsRangeMode = initialMode,
+            trendsAmountText = initialAmount.toString(),
+            trendsStartDate = initialStartDate,
+            trendsEndDate = initialEndDate,
+            isTrendsRangeExpanded = repository.isTrendsRangeExpanded()
+        )
+    }
+
+    private fun persistTrendsRange(controls: HistoryUiControls) {
+        when (controls.trendsRangeMode) {
+            TrendsRangeMode.WEEKS -> {
+                val amount = controls.trendsAmountText.toIntOrNull()
+                if (amount != null && amount in 1..MAX_EXPORT_WEEKS) {
+                    repository.saveTrendsRangeSelection(
+                        modeName = controls.trendsRangeMode.name,
+                        amount = amount
+                    )
+                }
+            }
+            TrendsRangeMode.MONTHS -> {
+                val amount = controls.trendsAmountText.toIntOrNull()
+                if (amount != null && amount in 1..MAX_EXPORT_MONTHS) {
+                    repository.saveTrendsRangeSelection(
+                        modeName = controls.trendsRangeMode.name,
+                        amount = amount
+                    )
+                }
+            }
+            TrendsRangeMode.RANGE -> {
+                repository.saveTrendsRangeSelection(
+                    modeName = controls.trendsRangeMode.name,
+                    startDate = controls.trendsStartDate,
+                    endDate = controls.trendsEndDate
                 )
             }
         }

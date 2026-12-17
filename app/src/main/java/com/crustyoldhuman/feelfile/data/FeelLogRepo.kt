@@ -19,10 +19,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import java.time.LocalDate
 
 data class ImportEntriesResult(
     val importedCount: Int,
     val duplicateCount: Int
+)
+
+data class SavedTrendsRange(
+    val modeName: String?,
+    val amount: Int?,
+    val startDate: LocalDate?,
+    val endDate: LocalDate?
 )
 
 class FeelLogRepository private constructor(
@@ -423,6 +431,45 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun getTrendsRangeSelection(): SavedTrendsRange {
+        val modeName = prefs.getString(KEY_TRENDS_RANGE_MODE, null)
+        val amount = if (prefs.contains(KEY_TRENDS_RANGE_AMOUNT)) {
+            prefs.getInt(KEY_TRENDS_RANGE_AMOUNT, 1)
+        } else {
+            null
+        }
+        val startDate = prefs.getString(KEY_TRENDS_RANGE_START_DATE, null)?.let { raw ->
+            runCatching { LocalDate.parse(raw) }.getOrNull()
+        }
+        val endDate = prefs.getString(KEY_TRENDS_RANGE_END_DATE, null)?.let { raw ->
+            runCatching { LocalDate.parse(raw) }.getOrNull()
+        }
+        return SavedTrendsRange(
+            modeName = modeName,
+            amount = amount,
+            startDate = startDate,
+            endDate = endDate
+        )
+    }
+
+    fun saveTrendsRangeSelection(
+        modeName: String,
+        amount: Int? = null,
+        startDate: LocalDate? = null,
+        endDate: LocalDate? = null
+    ) {
+        prefs.edit {
+            putString(KEY_TRENDS_RANGE_MODE, modeName)
+            if (amount != null) {
+                putInt(KEY_TRENDS_RANGE_AMOUNT, amount)
+            }
+            if (startDate != null && endDate != null) {
+                putString(KEY_TRENDS_RANGE_START_DATE, startDate.toString())
+                putString(KEY_TRENDS_RANGE_END_DATE, endDate.toString())
+            }
+        }
+    }
+
     suspend fun loadReminders() {
         val loaded = withContext(Dispatchers.IO) {
             dbHelper.getAllReminders()
@@ -480,6 +527,10 @@ class FeelLogRepository private constructor(
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
         private const val KEY_LAST_UPDATE_CHECK_MILLIS = "last_update_check_millis"
         private const val KEY_TRENDS_RANGE_EXPANDED = "trends_range_expanded"
+        private const val KEY_TRENDS_RANGE_MODE = "trends_range_mode"
+        private const val KEY_TRENDS_RANGE_AMOUNT = "trends_range_amount"
+        private const val KEY_TRENDS_RANGE_START_DATE = "trends_range_start_date"
+        private const val KEY_TRENDS_RANGE_END_DATE = "trends_range_end_date"
         private const val MILLIS_PER_MINUTE = 60_000L
 
         internal fun partitionNewEntries(
