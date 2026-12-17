@@ -2,8 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.common
 
+import android.content.Context
 import android.content.res.Resources
 import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.SystemClock
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.DrawableRes
@@ -52,10 +59,14 @@ import kotlinx.coroutines.withContext
 private const val FLIGHT_DURATION_MS = 540f
 private const val FLASH_DURATION_MS = 240f
 private const val BASE_STAGGER_MS = 90f
+private const val MIN_STAGGER_MS = 60f
+private const val MIN_SPAWN_GAP_MS = 52f
 private const val MAX_STAGGER_WINDOW_MS = 900f
 private const val START_SIZE_BUTTON_HEIGHT_RATIO = 1.45f
 private const val END_SIZE_BUTTON_HEIGHT_RATIO = 0.50f
 private const val MAX_FRAME_DELTA_MS = 50f
+private const val SPAWN_VIBRATION_DURATION_MS = 20L
+private const val MIN_SPAWN_VIBRATION_INTERVAL_MS = 40L
 
 private val POSITIVE_FLASH_COLOR = Color(0xFF3EDB78)
 private val NEUTRAL_FLASH_COLOR = Color(0xFF5BA4F5)
@@ -190,6 +201,7 @@ fun FiledFeelsAnimationOverlay(
     var assetsReady by remember(animation.id) { mutableStateOf(false) }
     val elapsedMsState = remember(animation.id) { mutableFloatStateOf(0f) }
     val soundPlayerRef = remember(animation.id) { SoundPlayerRef() }
+    val vibrator = remember(context) { resolveVibrator(context) }
 
     val targetBitmapPx = remember(density.density) {
         FiledEmoteBitmapCache.recommendedTargetSizePx(density.density)
@@ -220,6 +232,7 @@ fun FiledFeelsAnimationOverlay(
         swirlPauseController?.setPaused(pauseToken, true)
         onDispose {
             swirlPauseController?.setPaused(pauseToken, false)
+            runCatching { vibrator?.cancel() }
             soundPlayerRef.instance?.release()
             soundPlayerRef.instance = null
             FiledEmoteBitmapCache.releaseAnimationPin()
@@ -282,13 +295,14 @@ fun FiledFeelsAnimationOverlay(
         val lastImpactTimeMs = particles.maxOf { it.impactTimeMs }
         val lastSpawnTimeMs = particles.maxOf { it.startTimeMs }
         val totalDurationMs = lastImpactTimeMs + FLASH_DURATION_MS
-        val playedSpawnSound = BooleanArray(particles.size)
+        val triggeredSpawn = BooleanArray(particles.size)
         val soundVolumeScale = if (particles.size <= 3) {
             1f
         } else {
             (1f / sqrt(particles.size / 3f)).coerceIn(0.55f, 1f)
         }
         var lastFrameNanos = 0L
+        var lastVibrationUptimeMs = -MIN_SPAWN_VIBRATION_INTERVAL_MS
         var elapsedMs = 0f
         var toastShown = false
 
@@ -306,12 +320,19 @@ fun FiledFeelsAnimationOverlay(
             }
 
             val player = soundPlayerRef.instance
-            if (player != null) {
-                for (index in particles.indices) {
-                    if (!playedSpawnSound[index] && elapsedMs >= particles[index].startTimeMs) {
-                        playedSpawnSound[index] = true
-                        player.play(volumeScale = soundVolumeScale)
-                    }
+            var spawnedThisFrame = false
+            for (index in particles.indices) {
+                if (!triggeredSpawn[index] && elapsedMs >= particles[index].startTimeMs) {
+                    triggeredSpawn[index] = true
+                    player?.play(volumeScale = soundVolumeScale)
+                    spawnedThisFrame = true
+                }
+            }
+            if (spawnedThisFrame) {
+                val nowUptimeMs = SystemClock.uptimeMillis()
+                if (nowUptimeMs - lastVibrationUptimeMs >= MIN_SPAWN_VIBRATION_INTERVAL_MS) {
+                    lastVibrationUptimeMs = nowUptimeMs
+                    triggerSpawnVibration(vibrator)
                 }
             }
 
@@ -446,9 +467,12 @@ private fun buildParticles(
     val staggerMs = if (count <= 1) {
         0f
     } else {
-        BASE_STAGGER_MS.coerceAtMost(MAX_STAGGER_WINDOW_MS / (count - 1))
+        (MAX_STAGGER_WINDOW_MS / (count - 1)).coerceIn(MIN_STAGGER_MS, BASE_STAGGER_MS)
     }
+    val minStepMs = (staggerMs * 0.78f).coerceAtLeast(MIN_SPAWN_GAP_MS)
+    val maxStepMs = (staggerMs * 1.22f).coerceAtLeast(minStepMs)
     val startSizePx = targetButtonRect.height * START_SIZE_BUTTON_HEIGHT_RATIO
+    var currentStartTimeMs = 0f
 
     return items.mapIndexed { index, item ->
         val startX = screenWidth * random.nextFloatRange(0.10f, 0.90f)
@@ -460,12 +484,10 @@ private fun buildParticles(
         val controlX = (startX + random.nextFloatRange(-0.32f, 0.32f) * screenWidth)
             .coerceIn(screenWidth * 0.04f, screenWidth * 0.96f)
         val controlY = startY + (targetY - startY) * random.nextFloatRange(0.28f, 0.68f)
-        val startTimeMs = if (index == 0) {
-            0f
-        } else {
-            (index * staggerMs + random.nextFloatRange(-staggerMs * 0.35f, staggerMs * 0.35f))
-                .coerceAtLeast(0f)
+        if (index > 0) {
+            currentStartTimeMs += random.nextFloatRange(minStepMs, maxStepMs)
         }
+        val startTimeMs = currentStartTimeMs
         val flightDurationMs = FLIGHT_DURATION_MS * random.nextFloatRange(0.86f, 1.16f)
         val flashColor = categoryFlashColor(item.category)
 
@@ -488,6 +510,31 @@ private fun buildParticles(
 
 private fun Random.nextFloatRange(min: Float, max: Float): Float {
     return min + nextFloat() * (max - min)
+}
+
+private fun resolveVibrator(context: Context): Vibrator? {
+    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+    } else {
+        context.getSystemService(Vibrator::class.java)
+    }
+    return vibrator?.takeIf { it.hasVibrator() }
+}
+
+private fun triggerSpawnVibration(vibrator: Vibrator?) {
+    if (vibrator == null) return
+    val effect = VibrationEffect.createOneShot(
+        SPAWN_VIBRATION_DURATION_MS,
+        VibrationEffect.DEFAULT_AMPLITUDE
+    )
+    runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+            vibrator.vibrate(effect, attributes)
+        } else {
+            vibrator.vibrate(effect)
+        }
+    }
 }
 
 private fun categoryFlashColor(category: EmotionCategory): Color {
