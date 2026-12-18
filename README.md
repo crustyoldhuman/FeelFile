@@ -45,7 +45,7 @@
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
 - **Permission Guidance:** Presents conditional banners for Android 13+ notification permissions and Android 12+ exact alarm permissions.
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/31d44e87-90a3-4025-95cc-e9c3db67b943" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/170801e3-4809-4b53-ad6c-078d055bb4a5" /></p>
 
 ### Privacy, UI & Architecture
 - **100% Local & Offline-First:** No accounts, no analytics, no internet access, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`.
