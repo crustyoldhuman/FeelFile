@@ -1,12 +1,12 @@
 <h1 align="center">
-  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/68b84317-643a-4b99-9bde-9e1d871fcd10" />
+  <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/c6cd565c-a396-4dca-9bd7-229f9e836870" />
   FeelFile v1.2
 </h1>
 
-<p align=center>If you need to log your emotions because you suck at paying attention to them, then this will help you do that.<br>A highly polished and fully-featured journal to log and monitor your daily moods.</p>
+<p align=center>A highly polished and feature-rich journal to log and monitor your daily moods.<br>If you need to log your emotions because you suck at paying attention to them in some way then this app will help you do that.</p>
 
 <p align=center>
-<img width="200" src="https://github.com/user-attachments/assets/117b005e-cdd4-4ada-b932-e61e5a9c5ccb" />
+<img width="200" src="https://github.com/user-attachments/assets/7f36391c-b781-4959-8fbf-bd31e0de8864" />
 </p>
 
 ## Features
@@ -15,25 +15,20 @@
 - **100+ Curated Emotions:** Organized into 3 categories — **30 Positive**, **20 Neutral**, and **50 Negative** — illustrated with bundled Microsoft Fluent 3D Emoji icons (MIT license).
 - **Custom Emotions:** Add any emotion you want! With over 350 built-in emotes to match your feeling.
 - **Multi-Select Entries:** Select as many emotions as you want for any entry. Record everything you feel.
-- **Dual Sort Modes:** Toggle between **Grouped** (similar emotions clumped together and separated by dividers) and **Alphabetical** (A–Z within each category), with "falling up" animated entry and saved preference across sessions.
-- **Collapsible Categories (Persisted):** If you had nothing but a bad day, just hide those pesky positive emotions entirely. Or vice-versa. 
+- **Dual Sort Modes:** Toggle between **Grouped** (similar emotions clumped together and separated by dividers) and **Alphabetical** (A–Z within each category).
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/7d396dea-cfbf-4e8d-a844-5c76b02c9a73" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/7d396dea-cfbf-4e8d-a844-5c76b02c9a73" />&nbsp;&nbsp;&nbsp;&nbsp;<img width="200" src="https://github.com/user-attachments/assets/7851d380-bf67-4130-8c4a-27bc43a7ab1d" /></p>
 
-### History & Entry Management ("View your Files")
-- **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
-- **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
-
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/b9bbab38-807f-4e38-87b7-62248c79be75" /></p>
-
-### Live Mood Analytics ("Trends")
+### Trends & Entry Management "Your FeelFile" 
 - **Customizable Time Windows:** Adjust the timeframe that's being displayed so you can zero in on your ups and downs
 - **Overview Metrics:** General information about your entries
 - **Mood Balance & Ratios:** This section shows your mood trends in various ways to help gain perspective
 - **Emotion Frequency Breakdown:** Keep track of how often you're feeling what
 - **Feelings Not Felt:** Sometimes, knowing what you're *not* feeling can be even more useful than dwelling on what you *are*.
+- **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
+- **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/77f5a5a0-ed5a-46eb-935e-7977682dd342" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/bd618c42-99f7-4172-ba7e-6f36c4fb61df" />&nbsp;&nbsp;&nbsp;&nbsp;<img width="200" src="https://github.com/user-attachments/assets/a31bbf45-bb1c-48e1-b473-8e901e8a300f" /></p>
 
 ### Offline HTML Export & Import
 - **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser, so you can easily send it to mental health professionals or anyone else. If other formats would be useful, let me know.
@@ -50,7 +45,7 @@
 - **Reliable Background Scheduling:** Uses native `AlarmManager` (exact alarms when permitted, with automatic fallback) and automatically reschedules enabled alarms after device reboots, time/timezone changes, app updates, or permission changes.
 - **Permission Guidance:** Presents conditional banners for Android 13+ notification permissions and Android 12+ exact alarm permissions.
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/31d44e87-90a3-4025-95cc-e9c3db67b943" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/170801e3-4809-4b53-ad6c-078d055bb4a5" /></p>
 
 ### Privacy, UI & Architecture
 - **100% Local & Offline-First:** No accounts, no analytics, no internet access, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`.
