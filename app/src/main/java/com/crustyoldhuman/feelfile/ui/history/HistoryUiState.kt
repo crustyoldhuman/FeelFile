@@ -34,6 +34,7 @@ data class HistoryEntryItem(
     val id: Long,
     val formattedDateTime: String,
     val emotions: List<Emotion>,
+    val note: String? = null,
     val positiveCount: Int = 0,
     val neutralCount: Int = 0,
     val negativeCount: Int = 0,
@@ -75,6 +76,13 @@ data class ActivityTrendItem(
     val negativeCount: Int
 )
 
+data class PreviousTopFeelsComparison(
+    val label: String,
+    val includedDateSpan: String?,
+    val emptyMessage: String,
+    val topEmotions: List<EmotionTrendItem>
+)
+
 data class HistoryTrendsData(
     val rangeLabel: String,
     val includedDateSpan: String,
@@ -87,7 +95,8 @@ data class HistoryTrendsData(
     val emotionFrequencies: List<EmotionTrendItem>,
     val unfeltEmotions: List<Emotion>,
     val activityGranularity: TrendsActivityGranularity,
-    val activityBreakdown: List<ActivityTrendItem>
+    val activityBreakdown: List<ActivityTrendItem>,
+    val previousTopFeelsComparison: PreviousTopFeelsComparison? = null
 )
 
 data class HistoryImportPreview(

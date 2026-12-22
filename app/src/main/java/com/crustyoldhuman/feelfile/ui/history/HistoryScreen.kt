@@ -134,6 +134,7 @@ import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.ui.common.StaggeredRiseEntranceState
 import com.crustyoldhuman.feelfile.ui.common.rememberStaggeredRiseEntrance
 import com.crustyoldhuman.feelfile.ui.common.staggeredRiseEntrance
+import com.crustyoldhuman.feelfile.ui.filefeels.PencilPaperIcon
 import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileCardDefaults
 import com.crustyoldhuman.feelfile.ui.theme.FeelFileTheme
@@ -1614,10 +1615,7 @@ private fun HistoryTrendsContent(
                 onAmountTextChange = onAmountTextChange,
                 onAmountStep = onAmountStep,
                 onOpenDatePicker = onOpenDatePicker,
-                cardColors = cardColors.copy(
-                    containerColor = historyMonthContainerColor(),
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
+                cardColors = FeelFileCardDefaults.accentOutlinedCardColors(),
                 modifier = Modifier.staggeredRiseEntrance(entranceState, -firstAnimatedGroupIndex)
             )
         }
@@ -2008,7 +2006,14 @@ private fun TrendsRangeSelectorCard(
     val startDateText = remember(startDate) { dateFormatter.format(startDate) }
     val endDateText = remember(endDate) { dateFormatter.format(endDate) }
     val fieldColor = MaterialTheme.colorScheme.onSurface
-    val fieldBorderColor = trendsFieldBorderColor()
+    val controlContainerColor = FeelFileCardDefaults.accentControlContainerColor()
+    val controlBorderColor = FeelFileCardDefaults.accentControlBorderColor()
+    val stepButtonColors = ButtonDefaults.outlinedButtonColors(
+        containerColor = controlContainerColor,
+        contentColor = fieldColor,
+        disabledContainerColor = controlContainerColor.copy(alpha = 0.45f),
+        disabledContentColor = fieldColor.copy(alpha = 0.38f)
+    )
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = tween(durationMillis = 220),
@@ -2030,7 +2035,7 @@ private fun TrendsRangeSelectorCard(
 
     OutlinedCard(
         colors = cardColors,
-        border = BorderStroke(1.dp, historyMonthBorderColor()),
+        border = FeelFileCardDefaults.accentCardBorder(),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -2088,11 +2093,20 @@ private fun TrendsRangeSelectorCard(
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { onRangeModeSelect(option) },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = controlContainerColor,
+                                    labelColor = fieldColor.copy(alpha = 0.78f),
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = isSelected,
-                                    selectedBorderColor = fieldBorderColor,
-                                    selectedBorderWidth = 1.dp
+                                    borderColor = controlBorderColor.copy(alpha = 0.55f),
+                                    borderWidth = 1.dp,
+                                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                                    selectedBorderWidth = 1.5.dp
                                 ),
                                 label = {
                                     Text(
@@ -2134,15 +2148,13 @@ private fun TrendsRangeSelectorCard(
                             OutlinedButton(
                                 onClick = { onAmountStep(-1) },
                                 enabled = canDecrement,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = fieldColor
-                                ),
+                                colors = stepButtonColors,
                                 border = BorderStroke(
                                     width = 1.dp,
                                     color = if (canDecrement) {
-                                        fieldBorderColor
+                                        controlBorderColor
                                     } else {
-                                        fieldBorderColor.copy(alpha = 0.38f)
+                                        controlBorderColor.copy(alpha = 0.38f)
                                     }
                                 ),
                                 contentPadding = PaddingValues(0.dp),
@@ -2156,11 +2168,15 @@ private fun TrendsRangeSelectorCard(
                                 onValueChange = onAmountTextChange,
                                 singleLine = true,
                                 isError = errorMessage != null,
+                                shape = RoundedCornerShape(8.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = controlContainerColor,
+                                    unfocusedContainerColor = controlContainerColor,
+                                    errorContainerColor = controlContainerColor,
                                     focusedTextColor = fieldColor,
                                     unfocusedTextColor = fieldColor,
-                                    focusedBorderColor = fieldBorderColor,
-                                    unfocusedBorderColor = fieldBorderColor,
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = controlBorderColor,
                                     focusedLabelColor = fieldColor,
                                     unfocusedLabelColor = fieldColor,
                                     cursorColor = fieldColor
@@ -2181,15 +2197,13 @@ private fun TrendsRangeSelectorCard(
                             OutlinedButton(
                                 onClick = { onAmountStep(1) },
                                 enabled = canIncrement,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = fieldColor
-                                ),
+                                colors = stepButtonColors,
                                 border = BorderStroke(
                                     width = 1.dp,
                                     color = if (canIncrement) {
-                                        fieldBorderColor
+                                        controlBorderColor
                                     } else {
-                                        fieldBorderColor.copy(alpha = 0.38f)
+                                        controlBorderColor.copy(alpha = 0.38f)
                                     }
                                 ),
                                 contentPadding = PaddingValues(0.dp),
@@ -2221,13 +2235,13 @@ private fun TrendsDateField(
     modifier: Modifier = Modifier
 ) {
     val fieldColor = MaterialTheme.colorScheme.onSurface
-    val fieldBorderColor = trendsFieldBorderColor()
+    val controlBorderColor = FeelFileCardDefaults.accentControlBorderColor()
 
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = Color.Transparent,
+        color = FeelFileCardDefaults.accentControlContainerColor(),
         contentColor = fieldColor,
-        border = BorderStroke(1.dp, fieldBorderColor),
+        border = BorderStroke(1.dp, controlBorderColor),
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button, onClick = onClick)
@@ -2402,23 +2416,69 @@ private fun TrendsOverviewCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Row(
+                    OverviewTopEmotionsRow(topEmotions = topEmotions)
+                }
+            }
+
+            trendsData.previousTopFeelsComparison?.let { comparison ->
+                HorizontalDivider()
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        for (index in 0 until 3) {
-                            val item = topEmotions.getOrNull(index)
-                            if (item != null) {
-                                OverviewTopEmotionChip(
-                                    item = item,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                        Text(
+                            text = comparison.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        comparison.includedDateSpan?.let { dateSpan ->
+                            Text(
+                                text = dateSpan,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
+
+                    if (comparison.topEmotions.isNotEmpty()) {
+                        OverviewTopEmotionsRow(topEmotions = comparison.topEmotions)
+                    } else {
+                        Text(
+                            text = comparison.emptyMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewTopEmotionsRow(
+    topEmotions: List<EmotionTrendItem>,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        for (index in 0 until 3) {
+            val item = topEmotions.getOrNull(index)
+            if (item != null) {
+                OverviewTopEmotionChip(
+                    item = item,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -3392,11 +3452,6 @@ private fun historyMonthBorderColor(): Color {
 }
 
 @Composable
-private fun trendsFieldBorderColor(): Color {
-    return lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.outline, 0.30f)
-}
-
-@Composable
 private fun HistoryMonthHeaderCard(
     headerLabel: String,
     entryCount: Int,
@@ -3556,6 +3611,31 @@ private fun HistoryEntryCard(
             AnimatedVisibility(visible = isExpanded) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     HorizontalDivider()
+                    if (!entry.note.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            PencilPaperIcon(
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = entry.note,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()

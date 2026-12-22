@@ -169,7 +169,7 @@ object EmotionCatalog {
             listOf(
                 Emotion("tired", "Tired", R.drawable.emo_pick_sleeping_face, EmotionCategory.NEGATIVE),
                 Emotion("numb", "Numb", R.drawable.emo_pick_snowflake, EmotionCategory.NEGATIVE),
-                Emotion("apathetic", "Apathetic", R.drawable.emo_pick_expressionless_face, EmotionCategory.NEGATIVE),
+                Emotion("apathetic", "Apathetic", R.drawable.emo_pick_neutral_face, EmotionCategory.NEGATIVE),
                 Emotion("bored", "Bored", R.drawable.emo_pick_yawning_face, EmotionCategory.NEGATIVE)
             ),
             listOf(

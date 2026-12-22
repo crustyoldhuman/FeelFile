@@ -9,37 +9,49 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import android.content.res.Resources
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +64,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,10 +81,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -81,6 +98,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalResources
@@ -90,6 +108,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,10 +136,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-private const val MAX_STAGGER_INDEX = 24
-private const val FILE_FEELS_STAGGER_STEP_MS = 14.75f
+private const val FILE_FEELS_ROW_STAGGER_STEP_MS = 45f
 private const val FILE_FEELS_ITEM_DURATION_MS = 326f
-private const val DEFAULT_COLUMNS = 4
+private val CONTENT_HORIZONTAL_PADDING = 6.dp
+private val CONTENT_VERTICAL_PADDING = 16.dp
+private val MIN_TILE_WIDTH = 78.dp
 private val MIN_TILE_HEIGHT = 86.dp
 private val BASE_EMOJI_SIZE = 36.dp
 private val BASE_LABEL_TOP_SPACING = 8.dp
@@ -157,6 +178,7 @@ fun FileFeelsScreen(
     onConfirmAddFeeling: () -> Unit,
     onCategoryToggle: (EmotionCategory) -> Unit,
     onEmotionToggle: (String) -> Unit,
+    onEntryNoteChange: (String) -> Unit,
     onClearSelection: () -> Unit,
     onSubmitFeels: () -> Unit,
     onBackClick: () -> Unit,
@@ -181,12 +203,6 @@ fun FileFeelsScreen(
             targetSizePx = queuedBitmapTargetPx
         )
     }
-    val entranceState = rememberStaggeredRiseEntrance(
-        key = uiState.sortMode,
-        maxStaggerIndex = MAX_STAGGER_INDEX,
-        staggerStepMs = FILE_FEELS_STAGGER_STEP_MS,
-        itemDurationMs = FILE_FEELS_ITEM_DURATION_MS
-    )
     val labelTextStyle = MaterialTheme.typography.labelSmall
     val textMeasurer = rememberTextMeasurer()
     val allDisplayedEmotions = remember(uiState.emotionSections) {
@@ -220,10 +236,14 @@ fun FileFeelsScreen(
             val horizontalPaddingPx = CHIP_HORIZONTAL_PADDING.roundToPx() * 2
             val labelWidthBufferPx = LABEL_WIDTH_BUFFER.roundToPx()
             val emojiSizePx = emojiSize.roundToPx()
-            val minTileWidthPx = maxOf(
+            val contentMinTileWidthPx = maxOf(
                 maxLabelWidthPx + labelWidthBufferPx,
                 emojiSizePx
             ) + horizontalPaddingPx
+            val minTileWidthPx = maxOf(
+                (MIN_TILE_WIDTH * scale).roundToPx(),
+                contentMinTileWidthPx
+            )
 
             val verticalPaddingPx = CHIP_VERTICAL_PADDING.roundToPx() * 2
             val labelTopSpacingPx = labelTopSpacing.roundToPx()
@@ -238,26 +258,6 @@ fun FileFeelsScreen(
                 emojiSize = emojiSize,
                 labelTopSpacing = labelTopSpacing
             )
-        }
-    }
-
-    val firstAnimatedIndex = if (LocalInspectionMode.current) {
-        0
-    } else {
-        with(LocalDensity.current) {
-            remember(uiState.sortMode, tileMetrics.tileHeightPx, this) {
-                if (scrollState.value == 0) {
-                    0
-                } else {
-                    viewportMetrics.findFirstVisibleIndex(
-                        scrollY = scrollState.value.toFloat(),
-                        topPaddingPx = 16.dp.toPx(),
-                        rowStridePx = tileMetrics.tileHeightPx + VERTICAL_GRID_SPACING.toPx(),
-                        emotionSections = uiState.emotionSections,
-                        collapsedCategories = uiState.collapsedCategories
-                    )
-                }
-            }
         }
     }
 
@@ -277,7 +277,11 @@ fun FileFeelsScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.ime.exclude(WindowInsets.navigationBars))
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -372,139 +376,242 @@ fun FileFeelsScreen(
 
         HorizontalDivider()
 
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 6.dp, vertical = 16.dp)
         ) {
-            var runningIndex = 0
-            EmotionCategory.entries.forEachIndexed { categoryIndex, category ->
-                val sections = uiState.emotionSections[category].orEmpty()
-                val emotions = remember(sections) { sections.flatten() }
-                val groupEndIndices = remember(sections) {
-                    if (sections.size <= 1) {
-                        emptySet()
+            val viewportWidthPx = constraints.maxWidth
+            val viewportHeightPx = constraints.maxHeight
+            val columns = with(density) {
+                val contentWidth = (
+                        viewportWidthPx -
+                                CONTENT_HORIZONTAL_PADDING.roundToPx() * 2 -
+                                GRID_SIDE_INSET.roundToPx() * 2
+                        ).coerceAtLeast(0)
+                val hSpacingPx = HORIZONTAL_GRID_SPACING.roundToPx()
+                val safeMinCellWidthPx = tileMetrics.minTileWidthPx.coerceAtLeast(1)
+                ((contentWidth + hSpacingPx) / (safeMinCellWidthPx + hSpacingPx)).coerceAtLeast(1)
+            }
+            val rowStridePx = with(density) {
+                (tileMetrics.tileHeightPx + VERTICAL_GRID_SPACING.roundToPx()).coerceAtLeast(1)
+            }
+            val topPaddingPx = with(density) { CONTENT_VERTICAL_PADDING.toPx() }
+            val firstAnimatedRowIndex = if (isInspection) {
+                0
+            } else {
+                remember(uiState.sortMode) {
+                    if (scrollState.value == 0) {
+                        0
                     } else {
-                        buildSet {
-                            var count = 0
-                            for (sectionIndex in 0 until sections.lastIndex) {
-                                count += sections[sectionIndex].size
-                                if (count > 0) {
-                                    add(count - 1)
+                        viewportMetrics.findFirstVisibleRowIndex(
+                            scrollY = scrollState.value.toFloat(),
+                            topPaddingPx = topPaddingPx,
+                            rowStridePx = rowStridePx.toFloat(),
+                            columns = columns,
+                            emotionSections = uiState.emotionSections,
+                            collapsedCategories = uiState.collapsedCategories
+                        )
+                    }
+                }
+            }
+            val maxStaggerIndex = remember(uiState.sortMode) {
+                val totalRowSlots = EmotionCategory.entries.sumOf { category ->
+                    if (category in uiState.collapsedCategories) {
+                        1
+                    } else {
+                        val count = uiState.emotionSections[category].orEmpty().sumOf { it.size }
+                        val tileRows = if (count == 0) 0 else (count + columns - 1) / columns
+                        1 + tileRows
+                    }
+                } + 1
+                val remainingLastIndex = (totalRowSlots - 1 - firstAnimatedRowIndex).coerceAtLeast(0)
+                val visibleRowBudget = ((viewportHeightPx + rowStridePx - 1) / rowStridePx)
+                    .coerceAtLeast(1) + 1
+                minOf(visibleRowBudget, remainingLastIndex)
+            }
+            val entranceState = rememberStaggeredRiseEntrance(
+                key = uiState.sortMode,
+                maxStaggerIndex = maxStaggerIndex,
+                staggerStepMs = FILE_FEELS_ROW_STAGGER_STEP_MS,
+                itemDurationMs = FILE_FEELS_ITEM_DURATION_MS
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(
+                        horizontal = CONTENT_HORIZONTAL_PADDING,
+                        vertical = CONTENT_VERTICAL_PADDING
+                    )
+            ) {
+                var runningRowIndex = 0
+                EmotionCategory.entries.forEachIndexed { categoryIndex, category ->
+                    val sections = uiState.emotionSections[category].orEmpty()
+                    val emotions = remember(sections) { sections.flatten() }
+                    val rowChunks = remember(emotions, columns) { emotions.chunked(columns) }
+                    val groupEndIndices = remember(sections) {
+                        if (sections.size <= 1) {
+                            emptySet()
+                        } else {
+                            buildSet {
+                                var count = 0
+                                for (sectionIndex in 0 until sections.lastIndex) {
+                                    count += sections[sectionIndex].size
+                                    if (count > 0) {
+                                        add(count - 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val categorySelectedCount = emotions.count { it.id in uiState.selectedEmotionIds }
+                    val isCollapsed = category in uiState.collapsedCategories
+                    val categoryStartRowIndex = runningRowIndex
+                    runningRowIndex += if (isCollapsed) 1 else rowChunks.size + 1
+
+                    val headerEntranceModifier = Modifier.staggeredRiseEntrance(
+                        state = entranceState,
+                        staggerIndex = categoryStartRowIndex - firstAnimatedRowIndex
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .onPlaced { coordinates ->
+                                viewportMetrics.headerBottomInContent[categoryIndex] =
+                                    coordinates.positionInParent().y + coordinates.size.height
+                            }
+                            .then(headerEntranceModifier)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 6.dp,
+                                end = 6.dp,
+                                top = if (categoryIndex == 0) 0.dp else 22.dp,
+                                bottom = 12.dp
+                            )
+                            .clip(HEADER_SHAPE)
+                            .clickable { onCategoryToggle(category) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = if (categorySelectedCount > 0) {
+                                "${category.displayName} ($categorySelectedCount)"
+                            } else {
+                                category.displayName
+                            },
+                            style = MaterialTheme.typography.headlineMedium,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isCollapsed) "▼" else "▲",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = !isCollapsed,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                        modifier = Modifier.onPlaced { coordinates ->
+                            val top = coordinates.positionInParent().y
+                            viewportMetrics.gridTopInContent[categoryIndex] = top
+                            viewportMetrics.gridBottomInContent[categoryIndex] =
+                                top + coordinates.size.height
+                        }
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(VERTICAL_GRID_SPACING)
+                        ) {
+                            rowChunks.forEachIndexed { rowIndex, rowEmotions ->
+                                val rowStartIndex = rowIndex * columns
+                                val rowStaggerIndex =
+                                    categoryStartRowIndex + 1 + rowIndex - firstAnimatedRowIndex
+                                val separatorColumns = remember(rowStartIndex, rowEmotions.size, groupEndIndices) {
+                                    if (groupEndIndices.isEmpty()) {
+                                        emptyList()
+                                    } else {
+                                        buildList {
+                                            for (col in rowEmotions.indices) {
+                                                if ((rowStartIndex + col) in groupEndIndices) {
+                                                    add(col)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                EmotionCategoryRow(
+                                    columns = columns,
+                                    cellHeightPx = tileMetrics.tileHeightPx,
+                                    separatorColumns = separatorColumns,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .staggeredRiseEntrance(entranceState, rowStaggerIndex),
+                                    separator = {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(GROUP_SEPARATOR_SHAPE)
+                                                .background(
+                                                    LocalContentColor.current.copy(alpha = GROUP_SEPARATOR_ALPHA)
+                                                )
+                                        )
+                                    }
+                                ) {
+                                    rowEmotions.forEach { emotion ->
+                                        val onChipClick = remember(emotion.id, onEmotionToggle) {
+                                            { onEmotionToggle(emotion.id) }
+                                        }
+                                        val onChipLongClick = remember(emotion.id, onCustomEmotionLongPress) {
+                                            { onCustomEmotionLongPress(emotion.id) }
+                                        }
+                                        val onChipEditClick = remember(emotion.id, onEditCustomEmotionClick) {
+                                            { onEditCustomEmotionClick(emotion.id) }
+                                        }
+                                        val onChipDeleteClick = remember(emotion.id, onDeleteCustomEmotionClick) {
+                                            { onDeleteCustomEmotionClick(emotion.id) }
+                                        }
+                                        EmotionChip(
+                                            emotion = emotion,
+                                            isSelected = emotion.id in uiState.selectedEmotionIds,
+                                            isActionMenuExpanded = uiState.activeCustomEmotionMenuId == emotion.id,
+                                            labelTextStyle = labelTextStyle,
+                                            emojiSize = tileMetrics.emojiSize,
+                                            labelTopSpacing = tileMetrics.labelTopSpacing,
+                                            onClick = onChipClick,
+                                            onLongClick = onChipLongClick,
+                                            onDismissActionMenu = onDismissCustomEmotionMenu,
+                                            onEditClick = onChipEditClick,
+                                            onDeleteClick = onChipDeleteClick
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
-                val categorySelectedCount = emotions.count { it.id in uiState.selectedEmotionIds }
-                val isCollapsed = category in uiState.collapsedCategories
-                val categoryStartIndex = runningIndex
-                runningIndex += if (isCollapsed) 1 else emotions.size + 1
 
-                val headerEntranceModifier = Modifier.staggeredRiseEntrance(
-                    state = entranceState,
-                    staggerIndex = categoryStartIndex - firstAnimatedIndex
-                )
-
-                Row(
+                EntryNoteCard(
+                    note = uiState.entryNote,
+                    enabled = !uiState.isSaving,
+                    onNoteChange = onEntryNoteChange,
                     modifier = Modifier
-                        .onPlaced { coordinates ->
-                            viewportMetrics.headerBottomInContent[categoryIndex] =
-                                coordinates.positionInParent().y + coordinates.size.height
-                        }
-                        .then(headerEntranceModifier)
+                        .staggeredRiseEntrance(
+                            state = entranceState,
+                            staggerIndex = runningRowIndex - firstAnimatedRowIndex
+                        )
                         .fillMaxWidth()
                         .padding(
-                            start = 6.dp,
-                            end = 6.dp,
-                            top = if (categoryIndex == 0) 0.dp else 22.dp,
-                            bottom = 12.dp
+                            start = GRID_SIDE_INSET,
+                            end = GRID_SIDE_INSET,
+                            top = 22.dp
                         )
-                        .clip(HEADER_SHAPE)
-                        .clickable { onCategoryToggle(category) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (categorySelectedCount > 0) {
-                            "${category.displayName} ($categorySelectedCount)"
-                        } else {
-                            category.displayName
-                        },
-                        style = MaterialTheme.typography.headlineMedium,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (isCollapsed) "▼" else "▲",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = !isCollapsed,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                    modifier = Modifier.onPlaced { coordinates ->
-                        val top = coordinates.positionInParent().y
-                        viewportMetrics.gridTopInContent[categoryIndex] = top
-                        viewportMetrics.gridBottomInContent[categoryIndex] =
-                            top + coordinates.size.height
-                    }
-                ) {
-                    EmotionCategoryGrid(
-                        minCellWidthPx = tileMetrics.minTileWidthPx,
-                        cellHeightPx = tileMetrics.tileHeightPx,
-                        groupEndIndices = groupEndIndices,
-                        onColumnsResolved = { viewportMetrics.columns = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        separator = { afterTileIndex ->
-                            val staggerIndex =
-                                categoryStartIndex + 1 + afterTileIndex - firstAnimatedIndex
-                            Box(
-                                modifier = Modifier
-                                    .staggeredRiseEntrance(entranceState, staggerIndex)
-                                    .clip(GROUP_SEPARATOR_SHAPE)
-                                    .background(LocalContentColor.current.copy(alpha = GROUP_SEPARATOR_ALPHA))
-                            )
-                        }
-                    ) {
-                        emotions.forEachIndexed { localIndex, emotion ->
-                            val staggerIndex =
-                                categoryStartIndex + 1 + localIndex - firstAnimatedIndex
-                            val onChipClick = remember(emotion.id, onEmotionToggle) {
-                                { onEmotionToggle(emotion.id) }
-                            }
-                            val onChipLongClick = remember(emotion.id, onCustomEmotionLongPress) {
-                                { onCustomEmotionLongPress(emotion.id) }
-                            }
-                            val onChipEditClick = remember(emotion.id, onEditCustomEmotionClick) {
-                                { onEditCustomEmotionClick(emotion.id) }
-                            }
-                            val onChipDeleteClick = remember(emotion.id, onDeleteCustomEmotionClick) {
-                                { onDeleteCustomEmotionClick(emotion.id) }
-                            }
-                            EmotionChip(
-                                emotion = emotion,
-                                isSelected = emotion.id in uiState.selectedEmotionIds,
-                                isActionMenuExpanded = uiState.activeCustomEmotionMenuId == emotion.id,
-                                labelTextStyle = labelTextStyle,
-                                emojiSize = tileMetrics.emojiSize,
-                                labelTopSpacing = tileMetrics.labelTopSpacing,
-                                onClick = onChipClick,
-                                onLongClick = onChipLongClick,
-                                onDismissActionMenu = onDismissCustomEmotionMenu,
-                                onEditClick = onChipEditClick,
-                                onDeleteClick = onChipDeleteClick,
-                                modifier = Modifier.staggeredRiseEntrance(entranceState, staggerIndex)
-                            )
-                        }
-                    }
-                }
+                )
             }
         }
 
@@ -572,43 +679,44 @@ fun FileFeelsScreen(
 }
 
 private class EntranceViewportMetrics {
-    var columns: Int = 4
     val headerBottomInContent = FloatArray(EmotionCategory.entries.size)
     val gridTopInContent = FloatArray(EmotionCategory.entries.size)
     val gridBottomInContent = FloatArray(EmotionCategory.entries.size)
 
-    fun findFirstVisibleIndex(
+    fun findFirstVisibleRowIndex(
         scrollY: Float,
         topPaddingPx: Float,
         rowStridePx: Float,
+        columns: Int,
         emotionSections: Map<EmotionCategory, List<List<Emotion>>>,
         collapsedCategories: Set<EmotionCategory>
     ): Int {
         val safeColumns = columns.coerceAtLeast(1)
-        var running = 0
+        var runningRow = 0
         EmotionCategory.entries.forEachIndexed { categoryIndex, category ->
             val isCollapsed = category in collapsedCategories
             val emotionCount = emotionSections[category].orEmpty().sumOf { it.size }
-            val headerIndex = running
+            val rowCount = if (emotionCount == 0) 0 else (emotionCount + safeColumns - 1) / safeColumns
+            val headerRowIndex = runningRow
 
             val headerBottom = topPaddingPx + headerBottomInContent[categoryIndex]
             if (headerBottom > scrollY) {
-                return headerIndex
+                return headerRowIndex
             }
 
             if (isCollapsed) {
-                running += 1
+                runningRow += 1
             } else {
                 val gridTop = topPaddingPx + gridTopInContent[categoryIndex]
                 val gridBottom = topPaddingPx + gridBottomInContent[categoryIndex]
-                if (gridBottom > scrollY && rowStridePx > 0f && emotionCount > 0) {
+                if (gridBottom > scrollY && rowStridePx > 0f && rowCount > 0) {
                     val visibleOffset = (scrollY - gridTop).coerceAtLeast(0f)
-                    val firstVisibleRow = (visibleOffset / rowStridePx).toInt().coerceAtLeast(0)
-                    val firstVisibleTile = (firstVisibleRow * safeColumns)
-                        .coerceAtMost(emotionCount - 1)
-                    return headerIndex + 1 + firstVisibleTile
+                    val firstVisibleRow = (visibleOffset / rowStridePx)
+                        .toInt()
+                        .coerceIn(0, rowCount - 1)
+                    return headerRowIndex + 1 + firstVisibleRow
                 }
-                running += 1 + emotionCount
+                runningRow += 1 + rowCount
             }
         }
         return 0
@@ -623,23 +731,20 @@ private data class EmotionTileMetrics(
 )
 
 @Composable
-private fun EmotionCategoryGrid(
-    minCellWidthPx: Int,
+private fun EmotionCategoryRow(
+    columns: Int,
     cellHeightPx: Int,
-    groupEndIndices: Set<Int>,
+    separatorColumns: List<Int>,
     modifier: Modifier = Modifier,
-    onColumnsResolved: (Int) -> Unit = {},
-    separator: @Composable (afterTileIndex: Int) -> Unit = {},
+    separator: @Composable () -> Unit = {},
     content: @Composable () -> Unit
 ) {
-    val orderedGroupEnds = remember(groupEndIndices) { groupEndIndices.sorted() }
-
     Layout(
         contents = listOf(
             content,
             {
-                orderedGroupEnds.forEach { afterTileIndex ->
-                    separator(afterTileIndex)
+                repeat(separatorColumns.size) {
+                    separator()
                 }
             }
         ),
@@ -656,37 +761,32 @@ private fun EmotionCategoryGrid(
             return@Layout layout(maxWidth, 0) {}
         }
 
+        val safeColumns = columns.coerceAtLeast(1)
         val hSpacingPx = HORIZONTAL_GRID_SPACING.roundToPx()
-        val vSpacingPx = VERTICAL_GRID_SPACING.roundToPx()
-        val safeMinCellWidthPx = minCellWidthPx.coerceAtLeast(1)
         val safeCellHeightPx = cellHeightPx.coerceAtLeast(1)
         val separatorWidthPx = GROUP_SEPARATOR_WIDTH.roundToPx()
         val separatorHeightPx =
             (safeCellHeightPx - GROUP_SEPARATOR_VERTICAL_INSET.roundToPx() * 2).coerceAtLeast(1)
 
-        val maxFittingColumns =
-            ((contentWidth + hSpacingPx) / (safeMinCellWidthPx + hSpacingPx)).coerceAtLeast(1)
-        val columns = maxFittingColumns.coerceAtMost(DEFAULT_COLUMNS)
-        onColumnsResolved(columns)
-        val totalHSpacing = hSpacingPx * (columns - 1)
+        val totalHSpacing = hSpacingPx * (safeColumns - 1)
         val availableForCells = (contentWidth - totalHSpacing).coerceAtLeast(0)
-        val baseCellWidth = availableForCells / columns
-        val extraWidthCount = availableForCells % columns
+        val baseCellWidth = availableForCells / safeColumns
+        val extraWidthCount = availableForCells % safeColumns
 
-        val columnWidths = IntArray(columns) { col ->
+        val columnWidths = IntArray(safeColumns) { col ->
             baseCellWidth + if (col < extraWidthCount) 1 else 0
         }
-        val columnX = IntArray(columns)
+        val columnX = IntArray(safeColumns)
         var xCursor = sideInsetPx
-        for (col in 0 until columns) {
+        for (col in 0 until safeColumns) {
             columnX[col] = xCursor
             xCursor += columnWidths[col] + hSpacingPx
         }
 
-        val tilePlaceables = tileMeasurables.mapIndexed { index, measurable ->
-            val col = index % columns
+        val tilePlaceables = tileMeasurables.mapIndexed { col, measurable ->
+            val colIndex = col.coerceAtMost(safeColumns - 1)
             measurable.measure(
-                Constraints.fixed(width = columnWidths[col], height = safeCellHeightPx)
+                Constraints.fixed(width = columnWidths[colIndex], height = safeCellHeightPx)
             )
         }
 
@@ -696,29 +796,22 @@ private fun EmotionCategoryGrid(
             )
         }
 
-        val rows = (tileMeasurables.size + columns - 1) / columns
-        val totalHeight = rows * safeCellHeightPx + (rows - 1).coerceAtLeast(0) * vSpacingPx
-
-        layout(width = maxWidth, height = totalHeight) {
-            tilePlaceables.forEachIndexed { index, placeable ->
-                val row = index / columns
-                val col = index % columns
+        layout(width = maxWidth, height = safeCellHeightPx) {
+            tilePlaceables.forEachIndexed { col, placeable ->
+                val colIndex = col.coerceAtMost(safeColumns - 1)
                 placeable.placeRelative(
-                    x = columnX[col],
-                    y = row * (safeCellHeightPx + vSpacingPx)
+                    x = columnX[colIndex],
+                    y = 0
                 )
             }
 
             separatorPlaceables.forEachIndexed { sepIndex, placeable ->
-                val tileIndex = orderedGroupEnds.getOrNull(sepIndex) ?: return@forEachIndexed
-                if (tileIndex !in tilePlaceables.indices) return@forEachIndexed
+                val col = separatorColumns.getOrNull(sepIndex) ?: return@forEachIndexed
+                if (col !in tilePlaceables.indices || col >= safeColumns) return@forEachIndexed
 
-                val row = tileIndex / columns
-                val col = tileIndex % columns
                 val centerX = columnX[col] + columnWidths[col] + hSpacingPx / 2
                 val sepX = centerX - separatorWidthPx / 2
-                val sepY =
-                    row * (safeCellHeightPx + vSpacingPx) + (safeCellHeightPx - separatorHeightPx) / 2
+                val sepY = (safeCellHeightPx - separatorHeightPx) / 2
                 placeable.placeRelative(x = sepX, y = sepY)
             }
         }
@@ -835,6 +928,166 @@ private fun EmotionChip(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun EntryNoteCard(
+    note: String,
+    enabled: Boolean,
+    onNoteChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    var isFocused by remember { mutableStateOf(false) }
+    val remainingChars = (FileFeelsViewModel.MAX_ENTRY_NOTE_LENGTH - note.length).coerceAtLeast(0)
+
+    OutlinedCard(
+        colors = FeelFileCardDefaults.outlinedCardColors(),
+        border = BorderStroke(
+            width = if (isFocused) SELECTED_BORDER_WIDTH else UNSELECTED_BORDER_WIDTH,
+            color = if (isFocused) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant
+            }
+        ),
+        modifier = modifier
+            .clickable(
+                enabled = enabled,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {
+                focusRequester.requestFocus()
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PencilPaperIcon(
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            BasicTextField(
+                value = note,
+                onValueChange = onNoteChange,
+                enabled = enabled,
+                maxLines = 3,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
+                decorationBox = { innerTextField ->
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (note.isEmpty()) {
+                            Text(
+                                text = "Add a note for context (optional)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        innerTextField()
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focusState -> isFocused = focusState.isFocused }
+            )
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Text(
+                text = remainingChars.toString(),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (remainingChars == 0) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .widthIn(min = 24.dp)
+                    .semantics {
+                        contentDescription = "$remainingChars characters remaining"
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PencilPaperIcon(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = 1.5.dp.toPx()
+        val strokeStyle = Stroke(
+            width = strokeWidth,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+
+        val paperPath = Path().apply {
+            moveTo(size.width * 0.58f, size.height * 0.18f)
+            lineTo(size.width * 0.14f, size.height * 0.18f)
+            lineTo(size.width * 0.14f, size.height * 0.86f)
+            lineTo(size.width * 0.76f, size.height * 0.86f)
+            lineTo(size.width * 0.76f, size.height * 0.50f)
+        }
+        drawPath(path = paperPath, color = color, style = strokeStyle)
+
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.26f, size.height * 0.36f),
+            end = Offset(size.width * 0.42f, size.height * 0.36f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.26f, size.height * 0.56f),
+            end = Offset(size.width * 0.36f, size.height * 0.56f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width * 0.26f, size.height * 0.72f),
+            end = Offset(size.width * 0.62f, size.height * 0.72f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+
+        val pencilPath = Path().apply {
+            moveTo(size.width * 0.44f, size.height * 0.56f)
+            lineTo(size.width * 0.485f, size.height * 0.405f)
+            lineTo(size.width * 0.765f, size.height * 0.125f)
+            lineTo(size.width * 0.875f, size.height * 0.235f)
+            lineTo(size.width * 0.595f, size.height * 0.515f)
+            close()
+        }
+        drawPath(path = pencilPath, color = color, style = strokeStyle)
     }
 }
 
@@ -1441,6 +1694,7 @@ private fun FileFeelsScreenPreview() {
             onConfirmAddFeeling = {},
             onCategoryToggle = {},
             onEmotionToggle = {},
+            onEntryNoteChange = {},
             onClearSelection = {},
             onSubmitFeels = {},
             onBackClick = {}

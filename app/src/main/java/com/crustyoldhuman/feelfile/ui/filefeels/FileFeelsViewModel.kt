@@ -28,6 +28,7 @@ class FileFeelsViewModel(
     private data class FileFeelsUiControls(
         val sortMode: EmotionSortMode,
         val selectedEmotionIds: Set<String> = emptySet(),
+        val entryNote: String = "",
         val collapsedCategories: Set<EmotionCategory>,
         val isMenuExpanded: Boolean = false,
         val activeCustomEmotionMenuId: String? = null,
@@ -77,6 +78,7 @@ class FileFeelsViewModel(
                 customEmotions = customEmotionModels
             ),
             selectedEmotionIds = controls.selectedEmotionIds,
+            entryNote = controls.entryNote,
             queuedAnimationEmotions = queuedAnimationEmotions,
             savedAnimationEmotions = controls.savedAnimationEmotions,
             collapsedCategories = controls.collapsedCategories,
@@ -346,6 +348,15 @@ class FileFeelsViewModel(
         }
     }
 
+    fun onEntryNoteChanged(rawNote: String) {
+        val sanitized = rawNote
+            .replace("\r\n", " ")
+            .replace("\n", " ")
+            .replace("\r", " ")
+            .take(MAX_ENTRY_NOTE_LENGTH)
+        uiControls.update { it.copy(entryNote = sanitized) }
+    }
+
     fun onClearSelection() {
         uiControls.update { it.copy(selectedEmotionIds = emptySet()) }
     }
@@ -355,6 +366,7 @@ class FileFeelsViewModel(
         val selectedIds = controls.selectedEmotionIds
         if (selectedIds.isEmpty() || controls.isSaving) return
 
+        val noteToSave = controls.entryNote.trim().takeIf { it.isNotEmpty() }
         val allAvailable = EmotionCatalog.allEmotionsWith(
             repository.customEmotions.value.map(CustomEmotion::toEmotion)
         )
@@ -381,10 +393,11 @@ class FileFeelsViewModel(
         }
 
         viewModelScope.launch {
-            repository.saveEntry(orderedIds)
+            repository.saveEntry(orderedIds, noteToSave)
             uiControls.update {
                 it.copy(
                     selectedEmotionIds = emptySet(),
+                    entryNote = "",
                     savedAnimationEmotions = animationSnapshot,
                     isSaving = false,
                     isSaved = true
@@ -404,6 +417,7 @@ class FileFeelsViewModel(
 
     companion object {
         private const val MAX_CUSTOM_FEELING_NAME_LENGTH = 24
+        const val MAX_ENTRY_NOTE_LENGTH = 100
 
         fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {
             return object : ViewModelProvider.Factory {

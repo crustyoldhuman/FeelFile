@@ -15,7 +15,8 @@ import java.util.Locale
 
 data class ImportedFeelEntry(
     val timestampMillis: Long,
-    val emotionIds: List<String>
+    val emotionIds: List<String>,
+    val note: String? = null
 )
 
 enum class HtmlImportFormat {
@@ -37,6 +38,7 @@ sealed interface HtmlImportParseResult {
 object HistoryHtmlImporter {
 
     private const val LEGACY_DATE_TIME_PATTERN = "MMM d, yyyy '•' h:mm a"
+    private const val MAX_ENTRY_NOTE_LENGTH = 100
 
     private val BACKUP_SCRIPT_REGEX = Regex(
         """<script\b[^>]*\bid\s*=\s*["']${HistoryHtmlExporter.BACKUP_SCRIPT_ID}["'][^>]*>(.*?)</script>""",
@@ -48,6 +50,10 @@ object HistoryHtmlImporter {
     )
     private val LEGACY_DATE_REGEX = Regex(
         """<span\b[^>]*\bclass\s*=\s*["'][^"']*\bentry-date\b[^"']*["'][^>]*>(.*?)</span>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+    )
+    private val LEGACY_NOTE_REGEX = Regex(
+        """<div\b[^>]*\bclass\s*=\s*["'][^"']*\bentry-note\b[^"']*["'][^>]*>(.*?)</div>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
     )
     private val LEGACY_CHIP_LIST_REGEX = Regex(
@@ -200,10 +206,13 @@ object HistoryHtmlImporter {
                 continue
             }
 
+            val note = if (obj.isNull("note")) null else sanitizeNote(obj.optString("note", ""))
+
             parsed.add(
                 ImportedFeelEntry(
                     timestampMillis = timestampMillis,
-                    emotionIds = validIds.toList()
+                    emotionIds = validIds.toList(),
+                    note = note
                 )
             )
         }
@@ -245,6 +254,11 @@ object HistoryHtmlImporter {
                 ?.get(1)
                 ?.let(::cleanHtmlText)
             val timestampMillis = dateText?.let { parseLegacyTimestamp(it, formatters, zoneId) }
+            val note = LEGACY_NOTE_REGEX.find(articleBody)
+                ?.groupValues
+                ?.get(1)
+                ?.let(::cleanHtmlText)
+                ?.let(::sanitizeNote)
 
             val chipScope = LEGACY_CHIP_LIST_REGEX.find(articleBody)
                 ?.groupValues
@@ -266,7 +280,8 @@ object HistoryHtmlImporter {
                 parsed.add(
                     ImportedFeelEntry(
                         timestampMillis = timestampMillis,
-                        emotionIds = validIds.toList()
+                        emotionIds = validIds.toList(),
+                        note = note
                     )
                 )
             }
@@ -316,6 +331,17 @@ object HistoryHtmlImporter {
             if (parsed != null) return parsed
         }
         return null
+    }
+
+    private fun sanitizeNote(rawNote: String?): String? {
+        if (rawNote == null) return null
+        return rawNote
+            .replace("\r\n", " ")
+            .replace("\n", " ")
+            .replace("\r", " ")
+            .trim()
+            .take(MAX_ENTRY_NOTE_LENGTH)
+            .takeIf { it.isNotEmpty() }
     }
 
     private fun cleanHtmlText(raw: String): String {

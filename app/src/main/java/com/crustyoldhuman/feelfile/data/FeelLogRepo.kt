@@ -66,12 +66,13 @@ class FeelLogRepository private constructor(
         }
     }
 
-    suspend fun saveEntry(emotionIds: List<String>) {
+    suspend fun saveEntry(emotionIds: List<String>, note: String? = null) {
         entriesMutex.withLock {
             val timestampMillis = System.currentTimeMillis()
             val savedIds = emotionIds.toList()
+            val normalizedNote = note?.trim()?.takeIf { it.isNotEmpty() }
             val insertedId = withContext(Dispatchers.IO) {
-                dbHelper.insertEntry(timestampMillis, savedIds)
+                dbHelper.insertEntry(timestampMillis, savedIds, normalizedNote)
             }
             if (insertedId == -1L) return@withLock
 
@@ -84,7 +85,8 @@ class FeelLogRepository private constructor(
                 val newEntry = FeelEntry(
                     id = insertedId,
                     timestampMillis = timestampMillis,
-                    emotionIds = savedIds
+                    emotionIds = savedIds,
+                    note = normalizedNote
                 )
                 val current = _entries.value
                 val insertAt = current.indexOfFirst { existing ->
@@ -332,7 +334,13 @@ class FeelLogRepository private constructor(
                 )
             }
 
-            val rowsToInsert = newEntries.map { it.timestampMillis to it.emotionIds }
+            val rowsToInsert = newEntries.map {
+                Triple(
+                    it.timestampMillis,
+                    it.emotionIds,
+                    it.note?.trim()?.takeIf { text -> text.isNotEmpty() }
+                )
+            }
             val (insertedCount, reloadedEntries) = withContext(Dispatchers.IO) {
                 val inserted = dbHelper.insertEntries(rowsToInsert)
                 inserted to dbHelper.getAllEntries()

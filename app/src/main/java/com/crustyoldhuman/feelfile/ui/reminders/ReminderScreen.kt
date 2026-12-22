@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -350,12 +351,20 @@ private fun ReminderCreatorCard(
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceVariant
+                            FeelFileCardDefaults.accentControlContainerColor()
                         },
                         contentColor = if (isSelected) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                        },
+                        border = if (isSelected) {
+                            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        } else {
+                            BorderStroke(
+                                1.dp,
+                                FeelFileCardDefaults.accentControlBorderColor().copy(alpha = 0.55f)
+                            )
                         }
                     ) {
                         Text(
@@ -398,17 +407,17 @@ private fun DaySelectorChip(
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceVariant
+        FeelFileCardDefaults.accentControlContainerColor()
     }
     val contentColor = if (isSelected) {
         MaterialTheme.colorScheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
     }
     val border = if (isSelected) {
         BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
     } else {
-        null
+        BorderStroke(1.dp, FeelFileCardDefaults.accentControlBorderColor().copy(alpha = 0.55f))
     }
 
     Surface(
@@ -438,6 +447,12 @@ private fun TimeUnitStepper(
     onDecrement: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val buttonColors = ButtonDefaults.outlinedButtonColors(
+        containerColor = FeelFileCardDefaults.accentControlContainerColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface
+    )
+    val buttonBorder = BorderStroke(1.dp, FeelFileCardDefaults.accentControlBorderColor())
+
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -445,6 +460,8 @@ private fun TimeUnitStepper(
     ) {
         OutlinedButton(
             onClick = onIncrement,
+            colors = buttonColors,
+            border = buttonBorder,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
         ) {
             Text(text = "▲")
@@ -459,6 +476,8 @@ private fun TimeUnitStepper(
 
         OutlinedButton(
             onClick = onDecrement,
+            colors = buttonColors,
+            border = buttonBorder,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
         ) {
             Text(text = "▼")
@@ -479,17 +498,17 @@ private fun AmPmChip(
         color = if (isSelected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            FeelFileCardDefaults.accentControlContainerColor()
         },
         contentColor = if (isSelected) {
             MaterialTheme.colorScheme.onPrimaryContainer
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
         },
         border = if (isSelected) {
             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         } else {
-            null
+            BorderStroke(1.dp, FeelFileCardDefaults.accentControlBorderColor().copy(alpha = 0.55f))
         },
         modifier = modifier
     ) {

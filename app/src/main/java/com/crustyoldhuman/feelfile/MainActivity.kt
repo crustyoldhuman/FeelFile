@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
                             onConfirmAddFeeling = fileFeelsViewModel::onConfirmAddFeeling,
                             onCategoryToggle = fileFeelsViewModel::onCategoryToggled,
                             onEmotionToggle = fileFeelsViewModel::onEmotionToggled,
+                            onEntryNoteChange = fileFeelsViewModel::onEntryNoteChanged,
                             onClearSelection = fileFeelsViewModel::onClearSelection,
                             onSubmitFeels = fileFeelsViewModel::onSubmitFeels,
                             onBackClick = {

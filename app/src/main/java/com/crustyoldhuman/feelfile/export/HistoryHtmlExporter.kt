@@ -27,7 +27,7 @@ enum class ExportRangeUnit(
 object HistoryHtmlExporter {
 
     internal const val BACKUP_SCRIPT_ID = "feelfile-backup"
-    internal const val BACKUP_SCHEMA_VERSION = 2
+    internal const val BACKUP_SCHEMA_VERSION = 3
     internal const val BACKUP_APP_NAME = "FeelFile"
 
     private const val FILE_DATE_PATTERN = "yyyy-MM-dd"
@@ -272,6 +272,20 @@ object HistoryHtmlExporter {
             appendLine("    }")
             appendLine("    .entry-date { font-weight: 600; font-size: 0.96rem; }")
             appendLine("    .entry-count { color: var(--muted); font-size: 0.84rem; white-space: nowrap; }")
+            appendLine("    .entry-note {")
+            appendLine("      display: flex;")
+            appendLine("      align-items: flex-start;")
+            appendLine("      gap: 6px;")
+            appendLine("      font-size: 0.9rem;")
+            appendLine("      color: var(--muted);")
+            appendLine("      margin-bottom: 8px;")
+            appendLine("    }")
+            appendLine("    .entry-note-icon {")
+            appendLine("      flex-shrink: 0;")
+            appendLine("      width: 15px;")
+            appendLine("      height: 15px;")
+            appendLine("      margin-top: 3px;")
+            appendLine("    }")
             appendLine("    .chip-list { display: flex; flex-wrap: wrap; gap: 6px; }")
             appendLine("    @media print {")
             appendLine("      body { background: #ffffff; padding: 0; }")
@@ -346,14 +360,18 @@ object HistoryHtmlExporter {
                 appendLine("        <span class=\"month-count\">$monthCountLabel</span>")
                 appendLine("      </div>")
 
-                monthEntries.forEach { (_, zonedTime, emotions) ->
+                monthEntries.forEach { (entry, zonedTime, emotions) ->
                     val formattedTime = entryFormatter.format(zonedTime)
                     val feelCountLabel = if (emotions.size == 1) "1 feel" else "${emotions.size} feels"
+                    val note = entry.note?.trim()?.takeIf { it.isNotEmpty() }
                     appendLine("      <article class=\"entry\">")
                     appendLine("        <div class=\"entry-header\">")
                     appendLine("          <span class=\"entry-date\">${escapeHtml(formattedTime)}</span>")
                     appendLine("          <span class=\"entry-count\">$feelCountLabel</span>")
                     appendLine("        </div>")
+                    if (note != null) {
+                        appendLine("        <div class=\"entry-note\"><svg class=\"entry-note-icon\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14 4.5H3.5v16h14.5v-8.5\"/><path d=\"M6.5 9h3.5M6.5 13.5h2.5M6.5 17h8.5\"/><path d=\"M10.5 13.5l1.1-3.7 6.7-6.7 2.6 2.6-6.7 6.7-3.7 1.1z\"/></svg><span>${escapeHtml(note)}</span></div>")
+                    }
                     appendLine("        <div class=\"chip-list\">")
                     emotions.forEach { emotion ->
                         appendLine("          <span class=\"badge ${categoryCssClass(emotion.category)}\">${escapeHtml(emotion.label)}</span>")
@@ -420,9 +438,13 @@ object HistoryHtmlExporter {
             if (emotions.isEmpty()) return@forEach
             val idsArray = JSONArray()
             emotions.forEach { emotion -> idsArray.put(emotion.id) }
+            val normalizedNote = entry.note?.trim()?.takeIf { it.isNotEmpty() }
             val entryObj = JSONObject().apply {
                 put("timestampMillis", entry.timestampMillis)
                 put("emotionIds", idsArray)
+                if (normalizedNote != null) {
+                    put("note", normalizedNote)
+                }
             }
             entriesArray.put(entryObj)
         }

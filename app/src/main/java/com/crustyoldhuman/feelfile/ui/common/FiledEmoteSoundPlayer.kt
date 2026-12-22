@@ -28,7 +28,7 @@ private const val AUDIO_BUFFER_MS = 50
 private const val WARMUP_SILENCE_MS = 140L
 private const val EDGE_FADE_IN_MS = 3f
 private const val EDGE_FADE_OUT_MS = 5f
-private const val SOFT_CLIP_THRESHOLD = 0.80f
+private const val SOFT_CLIP_THRESHOLD = 0.95f
 
 private const val WAV_FORMAT_PCM = 1
 private const val WAV_FORMAT_IEEE_FLOAT = 3

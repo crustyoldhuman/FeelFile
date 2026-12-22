@@ -26,7 +26,8 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
             CREATE TABLE $TABLE_ENTRIES (
                 $COL_ID INTEGER PRIMARY KEY AUTOINCREMENT,
                 $COL_TIMESTAMP_MILLIS INTEGER NOT NULL,
-                $COL_EMOTION_IDS TEXT NOT NULL
+                $COL_EMOTION_IDS TEXT NOT NULL,
+                $COL_NOTE TEXT
             )
             """.trimIndent()
         )
@@ -44,6 +45,9 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
         if (oldVersion < 4) {
             createCustomEmotionsTable(db)
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE $TABLE_ENTRIES ADD COLUMN $COL_NOTE TEXT")
         }
     }
 
@@ -84,23 +88,33 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    fun insertEntry(timestampMillis: Long, emotionIds: List<String>): Long {
+    fun insertEntry(timestampMillis: Long, emotionIds: List<String>, note: String? = null): Long {
         val values = ContentValues().apply {
             put(COL_TIMESTAMP_MILLIS, timestampMillis)
             put(COL_EMOTION_IDS, emotionIds.joinToString(","))
+            if (note != null) {
+                put(COL_NOTE, note)
+            } else {
+                putNull(COL_NOTE)
+            }
         }
         return writableDatabase.insert(TABLE_ENTRIES, null, values)
     }
 
-    fun insertEntries(entries: List<Pair<Long, List<String>>>): Int {
+    fun insertEntries(entries: List<Triple<Long, List<String>, String?>>): Int {
         if (entries.isEmpty()) return 0
         return writableDatabase.transaction {
             var insertedCount = 0
             val values = ContentValues()
-            entries.forEach { (timestampMillis, emotionIds) ->
+            entries.forEach { (timestampMillis, emotionIds, note) ->
                 values.clear()
                 values.put(COL_TIMESTAMP_MILLIS, timestampMillis)
                 values.put(COL_EMOTION_IDS, emotionIds.joinToString(","))
+                if (note != null) {
+                    values.put(COL_NOTE, note)
+                } else {
+                    values.putNull(COL_NOTE)
+                }
                 if (insert(TABLE_ENTRIES, null, values) != -1L) {
                     insertedCount++
                 }
@@ -113,7 +127,7 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
         val entries = mutableListOf<FeelEntry>()
         val cursor = readableDatabase.query(
             TABLE_ENTRIES,
-            arrayOf(COL_ID, COL_TIMESTAMP_MILLIS, COL_EMOTION_IDS),
+            arrayOf(COL_ID, COL_TIMESTAMP_MILLIS, COL_EMOTION_IDS, COL_NOTE),
             null,
             null,
             null,
@@ -124,14 +138,17 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
             val idIndex = it.getColumnIndexOrThrow(COL_ID)
             val timestampIndex = it.getColumnIndexOrThrow(COL_TIMESTAMP_MILLIS)
             val emotionIdsIndex = it.getColumnIndexOrThrow(COL_EMOTION_IDS)
+            val noteIndex = it.getColumnIndexOrThrow(COL_NOTE)
             while (it.moveToNext()) {
                 val rawIds = it.getString(emotionIdsIndex)
                 val ids = if (rawIds.isBlank()) emptyList() else rawIds.split(",")
+                val note = if (it.isNull(noteIndex)) null else it.getString(noteIndex)
                 entries.add(
                     FeelEntry(
                         id = it.getLong(idIndex),
                         timestampMillis = it.getLong(timestampIndex),
-                        emotionIds = ids
+                        emotionIds = ids,
+                        note = note
                     )
                 )
             }
@@ -419,12 +436,13 @@ class FeelLogDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "feelfile.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
         private const val TABLE_ENTRIES = "feel_entries"
         private const val IDX_ENTRIES_TIMESTAMP_ID = "idx_feel_entries_timestamp_id"
         private const val COL_ID = "id"
         private const val COL_TIMESTAMP_MILLIS = "timestamp_millis"
         private const val COL_EMOTION_IDS = "emotion_ids"
+        private const val COL_NOTE = "note"
 
         private const val TABLE_REMINDERS = "feel_reminders"
         private const val COL_REMINDER_ID = "id"

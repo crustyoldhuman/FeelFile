@@ -146,4 +146,12 @@ object FeelFileCardDefaults {
 
     @Composable
     fun accentCardBorder(): BorderStroke = BorderStroke(1.dp, accentBorderColor())
+
+    @Composable
+    fun accentControlContainerColor(): Color =
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+
+    @Composable
+    fun accentControlBorderColor(): Color =
+        lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.outline, 0.30f)
 }

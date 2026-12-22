@@ -153,6 +153,7 @@ class HistoryViewModel(
                         id = entry.id,
                         formattedDateTime = entryFormatter.format(zonedTime),
                         emotions = resolvedEmotions,
+                        note = entry.note?.trim()?.takeIf { it.isNotEmpty() },
                         positiveCount = positiveCount,
                         neutralCount = neutralCount,
                         negativeCount = negativeCount,
@@ -1097,13 +1098,121 @@ class HistoryViewModel(
             TrendsActivityGranularity.MONTHLY
         }
 
+        val previousTopFeelsComparison = if (filtered.isNotEmpty()) {
+            buildPreviousRelativeTopFeelsComparison(
+                allEntries = allEntries,
+                customEmotions = customEmotions,
+                amount = amount,
+                unit = unit,
+                now = now,
+                zoneId = zoneId,
+                locale = locale
+            )
+        } else {
+            null
+        }
+
         return buildTrendsData(
             filtered = filtered,
             customEmotions = customEmotions,
             rangeLabel = rangeLabel,
             activityGranularity = activityGranularity,
             zoneId = zoneId,
-            locale = locale
+            locale = locale,
+            previousTopFeelsComparison = previousTopFeelsComparison
+        )
+    }
+
+    private fun buildPreviousRelativeTopFeelsComparison(
+        allEntries: List<FeelEntry>,
+        customEmotions: List<CustomEmotion>,
+        amount: Int,
+        unit: ExportRangeUnit,
+        now: ZonedDateTime,
+        zoneId: ZoneId,
+        locale: Locale
+    ): PreviousTopFeelsComparison {
+        val safeAmount = amount.coerceAtLeast(1).toLong()
+        val currentStartMillis = when (unit) {
+            ExportRangeUnit.WEEKS -> now.minusWeeks(safeAmount)
+            ExportRangeUnit.MONTHS -> now.minusMonths(safeAmount)
+        }.toInstant().toEpochMilli()
+        val previousStartMillis = when (unit) {
+            ExportRangeUnit.WEEKS -> now.minusWeeks(safeAmount * 2L)
+            ExportRangeUnit.MONTHS -> now.minusMonths(safeAmount * 2L)
+        }.toInstant().toEpochMilli()
+
+        val previousEntries = allEntries.filter { entry ->
+            entry.timestampMillis in previousStartMillis until currentStartMillis
+        }
+
+        val titleUnitWord = when (unit) {
+            ExportRangeUnit.WEEKS -> if (amount == 1) "Week" else "Weeks"
+            ExportRangeUnit.MONTHS -> if (amount == 1) "Month" else "Months"
+        }
+        val label = "Previous $amount $titleUnitWord Top Feels Comparison"
+        val hasOlderEntries = allEntries.any { it.timestampMillis < previousStartMillis }
+        val emptyMessage = if (hasOlderEntries) {
+            "No entries logged during that earlier period."
+        } else {
+            "Entries don't go back far enough for this comparison."
+        }
+
+        if (previousEntries.isEmpty()) {
+            return PreviousTopFeelsComparison(
+                label = label,
+                includedDateSpan = null,
+                emptyMessage = emptyMessage,
+                topEmotions = emptyList()
+            )
+        }
+
+        val spanFormatter = DateTimeFormatter.ofPattern(SPAN_DATE_PATTERN, locale)
+        val oldestTime = Instant.ofEpochMilli(previousEntries.minOf { it.timestampMillis }).atZone(zoneId)
+        val newestTime = Instant.ofEpochMilli(previousEntries.maxOf { it.timestampMillis }).atZone(zoneId)
+        val oldestText = spanFormatter.format(oldestTime)
+        val newestText = spanFormatter.format(newestTime)
+        val includedDateSpan = if (oldestText == newestText) oldestText else "$oldestText – $newestText"
+
+        val customEmotionModels = customEmotions.map(CustomEmotion::toEmotion)
+        val customById = customEmotionModels.associateBy { it.id }
+        val catalogOrder = EmotionCatalog.allEmotionsWith(customEmotionModels)
+            .mapIndexed { index, emotion -> emotion.id to index }
+            .toMap()
+
+        val emotionCounts = mutableMapOf<Emotion, Int>()
+        previousEntries.forEach { entry ->
+            entry.emotionIds.forEach { id ->
+                val emotion = EmotionCatalog.resolveById(id, customById) ?: return@forEach
+                emotionCounts[emotion] = (emotionCounts[emotion] ?: 0) + 1
+            }
+        }
+
+        val sortedTop = emotionCounts.entries
+            .sortedWith(
+                compareBy(
+                    { -it.value },
+                    { catalogOrder[it.key.id] ?: Int.MAX_VALUE }
+                )
+            )
+            .take(3)
+
+        val maxFrequency = sortedTop.firstOrNull()?.value?.coerceAtLeast(1) ?: 1
+        val totalPreviousEntries = previousEntries.size
+        val topEmotions = sortedTop.map { (emotion, count) ->
+            EmotionTrendItem(
+                emotion = emotion,
+                count = count,
+                entryPercentage = (count * 100.0) / totalPreviousEntries,
+                relativeBarFraction = count.toFloat() / maxFrequency.toFloat()
+            )
+        }
+
+        return PreviousTopFeelsComparison(
+            label = label,
+            includedDateSpan = includedDateSpan.takeIf { topEmotions.isNotEmpty() },
+            emptyMessage = emptyMessage,
+            topEmotions = topEmotions
         )
     }
 
@@ -1152,7 +1261,8 @@ class HistoryViewModel(
         rangeLabel: String,
         activityGranularity: TrendsActivityGranularity,
         zoneId: ZoneId,
-        locale: Locale
+        locale: Locale,
+        previousTopFeelsComparison: PreviousTopFeelsComparison? = null
     ): HistoryTrendsData {
         if (filtered.isEmpty()) {
             return HistoryTrendsData(
@@ -1291,7 +1401,8 @@ class HistoryViewModel(
             emotionFrequencies = emotionFrequencies,
             unfeltEmotions = unfeltEmotions,
             activityGranularity = activityGranularity,
-            activityBreakdown = activityBreakdown
+            activityBreakdown = activityBreakdown,
+            previousTopFeelsComparison = previousTopFeelsComparison
         )
     }
 

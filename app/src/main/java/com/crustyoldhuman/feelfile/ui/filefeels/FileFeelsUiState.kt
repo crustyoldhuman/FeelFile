@@ -14,6 +14,7 @@ data class FileFeelsUiState(
     val emotionSections: Map<EmotionCategory, List<List<Emotion>>> =
         EmotionCatalog.sectionsByCategory(EmotionSortMode.GROUPED),
     val selectedEmotionIds: Set<String> = emptySet(),
+    val entryNote: String = "",
     val queuedAnimationEmotions: List<QueuedFeelingAnimationItem> = emptyList(),
     val savedAnimationEmotions: List<QueuedFeelingAnimationItem> = emptyList(),
     val collapsedCategories: Set<EmotionCategory> = emptySet(),
