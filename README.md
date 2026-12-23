@@ -1,6 +1,6 @@
 <h1 align="center">
   <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/c6cd565c-a396-4dca-9bd7-229f9e836870" />
-  FeelFile v1.2
+  FeelFile
 </h1>
 
 <p align=center>A highly polished and feature-rich journal to log and monitor your daily moods.<br>If you need to log your emotions because you suck at paying attention to them in some way then this app will help you do that.</p>
