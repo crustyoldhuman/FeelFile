@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
+import com.crustyoldhuman.feelfile.export.ExportFileFormat
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.export.HistoryHtmlExporter
 import com.crustyoldhuman.feelfile.export.HistoryHtmlImporter
+import com.crustyoldhuman.feelfile.export.HistoryPdfExporter
 import com.crustyoldhuman.feelfile.export.HtmlImportFormat
 import com.crustyoldhuman.feelfile.export.HtmlImportParseResult
 import com.crustyoldhuman.feelfile.model.CustomEmotion
@@ -36,6 +38,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -44,6 +47,11 @@ import kotlin.math.round
 class HistoryViewModel(
     private val repository: FeelLogRepository
 ) : ViewModel() {
+
+    sealed class StagedExportPayload(val format: ExportFileFormat) {
+        class Html(val content: String) : StagedExportPayload(ExportFileFormat.HTML)
+        class Pdf(val bytes: ByteArray) : StagedExportPayload(ExportFileFormat.PDF)
+    }
 
     private data class HistoryUiControls(
         val selectedTab: HistoryTab = HistoryTab.TRENDS,
@@ -63,12 +71,13 @@ class HistoryViewModel(
         val isTrendsEmotionFrequencyExpanded: Boolean = true,
         val isTrendsUnfeltEmotionsExpanded: Boolean = false,
         val isExportDialogVisible: Boolean = false,
+        val exportFormat: ExportFileFormat = ExportFileFormat.HTML,
         val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
         val exportAmountText: String = "1",
         val exportFileName: String = "",
         val exportErrorMessage: String? = null,
         val isExporting: Boolean = false,
-        val pendingExportFileName: String? = null,
+        val pendingExport: PendingHistoryExport? = null,
         val pendingImportPicker: Boolean = false,
         val isImporting: Boolean = false,
         val pendingImportPreview: HistoryImportPreview? = null,
@@ -86,7 +95,7 @@ class HistoryViewModel(
     private val expandedMonthKeys = MutableStateFlow(setOf(YearMonth.now().toString()))
     private val expandedEntryIds = MutableStateFlow<Set<Long>>(emptySet())
     private val uiControls = MutableStateFlow(initialControls)
-    private var stagedExportHtml: String? = null
+    private var stagedExportPayload: StagedExportPayload? = null
     private var stagedImportResult: HtmlImportParseResult.Success? = null
     private var skipDeleteConfirmation: Boolean = repository.shouldSkipDeleteConfirmation()
 
@@ -259,12 +268,13 @@ class HistoryViewModel(
             isTrendsEmotionFrequencyExpanded = controls.isTrendsEmotionFrequencyExpanded,
             isTrendsUnfeltEmotionsExpanded = controls.isTrendsUnfeltEmotionsExpanded,
             isExportDialogVisible = controls.isExportDialogVisible,
+            exportFormat = controls.exportFormat,
             exportUnit = controls.exportUnit,
             exportAmountText = controls.exportAmountText,
             exportFileName = controls.exportFileName,
             exportErrorMessage = controls.exportErrorMessage,
             isExporting = controls.isExporting,
-            pendingExportFileName = controls.pendingExportFileName,
+            pendingExport = controls.pendingExport,
             pendingImportPicker = controls.pendingImportPicker,
             isImporting = controls.isImporting,
             pendingImportPreview = controls.pendingImportPreview,
@@ -278,7 +288,9 @@ class HistoryViewModel(
             trendsAmountText = initialControls.trendsAmountText,
             trendsStartDate = initialControls.trendsStartDate,
             trendsEndDate = initialControls.trendsEndDate,
-            isTrendsRangeExpanded = initialControls.isTrendsRangeExpanded
+            isTrendsRangeExpanded = initialControls.isTrendsRangeExpanded,
+            isTrendsEmotionFrequencyExpanded = initialControls.isTrendsEmotionFrequencyExpanded,
+            isTrendsUnfeltEmotionsExpanded = initialControls.isTrendsUnfeltEmotionsExpanded
         )
     )
 
@@ -312,9 +324,7 @@ class HistoryViewModel(
                 activeTrendsDatePicker = null,
                 trendsAmountText = sanitizedAmountText,
                 trendsErrorMessage = null,
-                isTrendsActivityExpanded = true,
-                isTrendsEmotionFrequencyExpanded = true,
-                isTrendsUnfeltEmotionsExpanded = false
+                isTrendsActivityExpanded = true
             ).also { updated ->
                 if (sanitizedAmountText != current.trendsAmountText) {
                     sanitizedToPersist = updated
@@ -513,15 +523,21 @@ class HistoryViewModel(
     }
 
     fun onToggleTrendsEmotionFrequencyExpand() {
-        uiControls.update {
-            it.copy(isTrendsEmotionFrequencyExpanded = !it.isTrendsEmotionFrequencyExpanded)
+        var nextExpanded = true
+        uiControls.update { current ->
+            nextExpanded = !current.isTrendsEmotionFrequencyExpanded
+            current.copy(isTrendsEmotionFrequencyExpanded = nextExpanded)
         }
+        repository.setTrendsEmotionFrequencyExpanded(nextExpanded)
     }
 
     fun onToggleTrendsUnfeltEmotionsExpand() {
-        uiControls.update {
-            it.copy(isTrendsUnfeltEmotionsExpanded = !it.isTrendsUnfeltEmotionsExpanded)
+        var nextExpanded = false
+        uiControls.update { current ->
+            nextExpanded = !current.isTrendsUnfeltEmotionsExpanded
+            current.copy(isTrendsUnfeltEmotionsExpanded = nextExpanded)
         }
+        repository.setTrendsUnfeltEmotionsExpanded(nextExpanded)
     }
 
     fun onEnterEditMode() {
@@ -643,6 +659,7 @@ class HistoryViewModel(
             current.copy(
                 isMenuExpanded = false,
                 isExportDialogVisible = true,
+                exportFormat = ExportFileFormat.HTML,
                 exportAmountText = sanitizedAmount.toString(),
                 exportFileName = HistoryHtmlExporter.suggestedBaseFileName(),
                 exportErrorMessage = null
@@ -655,6 +672,15 @@ class HistoryViewModel(
         uiControls.update {
             it.copy(
                 isExportDialogVisible = false,
+                exportErrorMessage = null
+            )
+        }
+    }
+
+    fun onExportFormatSelected(format: ExportFileFormat) {
+        uiControls.update { current ->
+            current.copy(
+                exportFormat = format,
                 exportErrorMessage = null
             )
         }
@@ -722,6 +748,7 @@ class HistoryViewModel(
             return
         }
 
+        val format = current.exportFormat
         val unit = current.exportUnit
         val requestedFileName = current.exportFileName
         uiControls.update {
@@ -760,59 +787,96 @@ class HistoryViewModel(
             }
 
             val customEmotions = repository.ensureCustomEmotionsLoaded()
-            val html = withContext(Dispatchers.Default) {
-                HistoryHtmlExporter.buildHtml(
-                    entries = filtered,
-                    amount = amount,
-                    unit = unit,
-                    customEmotions = customEmotions,
-                    now = now
-                )
+            val payloadResult = withContext(Dispatchers.Default) {
+                runCatching {
+                    when (format) {
+                        ExportFileFormat.HTML -> StagedExportPayload.Html(
+                            HistoryHtmlExporter.buildHtml(
+                                entries = filtered,
+                                amount = amount,
+                                unit = unit,
+                                customEmotions = customEmotions,
+                                now = now
+                            )
+                        )
+                        ExportFileFormat.PDF -> StagedExportPayload.Pdf(
+                            HistoryPdfExporter.buildPdfBytes(
+                                entries = filtered,
+                                amount = amount,
+                                unit = unit,
+                                customEmotions = customEmotions,
+                                now = now
+                            )
+                        )
+                    }
+                }
             }
+            val payload = payloadResult.getOrNull()
+            if (payload == null) {
+                uiControls.update {
+                    it.copy(
+                        isExporting = false,
+                        exportErrorMessage = "Failed to prepare ${format.label} export."
+                    )
+                }
+                return@launch
+            }
+
             val fileName = HistoryHtmlExporter.resolveFileName(
                 rawBaseName = requestedFileName,
+                format = format,
                 now = now
             )
 
-            stagedExportHtml = html
+            stagedExportPayload = payload
             uiControls.update {
                 it.copy(
                     isExporting = false,
                     isExportDialogVisible = false,
-                    pendingExportFileName = fileName
+                    pendingExport = PendingHistoryExport(
+                        fileName = fileName,
+                        format = format
+                    )
                 )
             }
         }
     }
 
     fun onExportPickerLaunched() {
-        uiControls.update { it.copy(pendingExportFileName = null) }
+        uiControls.update { it.copy(pendingExport = null) }
     }
 
-    fun consumeStagedExportHtml(): String? {
-        val html = stagedExportHtml
-        stagedExportHtml = null
-        return html
+    fun consumeStagedExportPayload(): StagedExportPayload? {
+        val payload = stagedExportPayload
+        stagedExportPayload = null
+        return payload
     }
 
     fun onExportCancelled() {
-        stagedExportHtml = null
+        stagedExportPayload = null
     }
 
-    fun onExportCompleted(success: Boolean) {
+    fun onExportCompleted(success: Boolean, format: ExportFileFormat?) {
+        val message = when {
+            success && format == ExportFileFormat.PDF -> {
+                "Your FeelFile PDF report was exported successfully. Remember: PDF files are export-only and cannot be imported back into FeelFile."
+            }
+            success -> {
+                "Your FeelFile.html was exported successfully."
+            }
+            format == ExportFileFormat.PDF -> {
+                "Failed to save exported PDF file."
+            }
+            else -> {
+                "Failed to save exported HTML file."
+            }
+        }
         uiControls.update {
             it.copy(
-                statusDialog = if (success) {
-                    HistoryStatusDialogState(
-                        title = "Export complete!",
-                        message = "Your FeelFile.html was exported successfully."
-                    )
-                } else {
-                    HistoryStatusDialogState(
-                        title = "Export failed",
-                        message = "Failed to save exported HTML file."
-                    )
-                }
+                statusDialog = HistoryStatusDialogState(
+                    title = if (success) "Export complete!" else "Export failed",
+                    message = message
+                )
             )
         }
     }
@@ -1026,7 +1090,9 @@ class HistoryViewModel(
             trendsAmountText = initialAmount.toString(),
             trendsStartDate = initialStartDate,
             trendsEndDate = initialEndDate,
-            isTrendsRangeExpanded = repository.isTrendsRangeExpanded()
+            isTrendsRangeExpanded = repository.isTrendsRangeExpanded(),
+            isTrendsEmotionFrequencyExpanded = repository.isTrendsEmotionFrequencyExpanded(),
+            isTrendsUnfeltEmotionsExpanded = repository.isTrendsUnfeltEmotionsExpanded()
         )
     }
 
@@ -1112,11 +1178,20 @@ class HistoryViewModel(
             null
         }
 
+        val rangeEndDate = now.toLocalDate()
+        val rangeStartDate = when (unit) {
+            ExportRangeUnit.WEEKS -> rangeEndDate.minusDays(amount.toLong() * 7L - 1L)
+            ExportRangeUnit.MONTHS -> rangeEndDate.minusMonths(amount.toLong())
+        }
+
         return buildTrendsData(
             filtered = filtered,
             customEmotions = customEmotions,
             rangeLabel = rangeLabel,
+            rangeStartDate = rangeStartDate,
+            rangeEndDate = rangeEndDate,
             activityGranularity = activityGranularity,
+            includeActivityBreakdown = amount > 1,
             zoneId = zoneId,
             locale = locale,
             previousTopFeelsComparison = previousTopFeelsComparison
@@ -1249,7 +1324,10 @@ class HistoryViewModel(
             filtered = filtered,
             customEmotions = customEmotions,
             rangeLabel = rangeLabel,
+            rangeStartDate = effectiveStart,
+            rangeEndDate = effectiveEnd,
             activityGranularity = TrendsActivityGranularity.MONTHLY,
+            includeActivityBreakdown = effectiveEnd.isAfter(effectiveStart.plusMonths(1)),
             zoneId = zoneId,
             locale = locale
         )
@@ -1259,7 +1337,10 @@ class HistoryViewModel(
         filtered: List<FeelEntry>,
         customEmotions: List<CustomEmotion>,
         rangeLabel: String,
+        rangeStartDate: LocalDate,
+        rangeEndDate: LocalDate,
         activityGranularity: TrendsActivityGranularity,
+        includeActivityBreakdown: Boolean,
         zoneId: ZoneId,
         locale: Locale,
         previousTopFeelsComparison: PreviousTopFeelsComparison? = null
@@ -1352,42 +1433,53 @@ class HistoryViewModel(
             emptyList()
         }
 
-        val activityBreakdown = when (activityGranularity) {
-            TrendsActivityGranularity.WEEKLY -> {
-                val firstDayOfWeek = WeekFields.of(locale).firstDayOfWeek
-                val weekDateFormatter = DateTimeFormatter.ofPattern(WEEK_DATE_PATTERN, locale)
-                val entriesByWeek = linkedMapOf<LocalDate, MutableList<List<Emotion>>>()
-                resolvedEntries.forEach { (_, zonedTime, emotions) ->
-                    val weekStart = zonedTime.toLocalDate()
-                        .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
-                    entriesByWeek.getOrPut(weekStart) { mutableListOf() }.add(emotions)
+        val activityBreakdown = if (!includeActivityBreakdown) {
+            emptyList()
+        } else {
+            when (activityGranularity) {
+                TrendsActivityGranularity.WEEKLY -> {
+                    val firstDayOfWeek = WeekFields.of(locale).firstDayOfWeek
+                    val weekDateFormatter = DateTimeFormatter.ofPattern(WEEK_DATE_PATTERN, locale)
+                    val entriesByWeek = linkedMapOf<LocalDate, MutableList<List<Emotion>>>()
+                    resolvedEntries.forEach { (_, zonedTime, emotions) ->
+                        val weekStart = zonedTime.toLocalDate()
+                            .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+                        entriesByWeek.getOrPut(weekStart) { mutableListOf() }.add(emotions)
+                    }
+                    entriesByWeek.map { (weekStart, weekEmotionLists) ->
+                        val weekEnd = weekStart.plusDays(6)
+                        buildActivityTrendItem(
+                            periodKey = weekStart.toString(),
+                            periodLabel = "${weekDateFormatter.format(weekStart)} – ${weekDateFormatter.format(weekEnd)}",
+                            emotionLists = weekEmotionLists
+                        )
+                    }
                 }
-                entriesByWeek.map { (weekStart, weekEmotionLists) ->
-                    val weekEnd = weekStart.plusDays(6)
-                    buildActivityTrendItem(
-                        periodKey = weekStart.toString(),
-                        periodLabel = "${weekDateFormatter.format(weekStart)} – ${weekDateFormatter.format(weekEnd)}",
-                        emotionLists = weekEmotionLists
-                    )
-                }
-            }
 
-            TrendsActivityGranularity.MONTHLY -> {
-                val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
-                val entriesByMonth = linkedMapOf<YearMonth, MutableList<List<Emotion>>>()
-                resolvedEntries.forEach { (_, zonedTime, emotions) ->
-                    val yearMonth = YearMonth.from(zonedTime)
-                    entriesByMonth.getOrPut(yearMonth) { mutableListOf() }.add(emotions)
-                }
-                entriesByMonth.map { (yearMonth, monthEmotionLists) ->
-                    buildActivityTrendItem(
-                        periodKey = yearMonth.toString(),
-                        periodLabel = monthFormatter.format(yearMonth.atDay(1)),
-                        emotionLists = monthEmotionLists
-                    )
+                TrendsActivityGranularity.MONTHLY -> {
+                    val monthFormatter = DateTimeFormatter.ofPattern(MONTH_HEADER_PATTERN, locale)
+                    val entriesByMonth = linkedMapOf<YearMonth, MutableList<List<Emotion>>>()
+                    resolvedEntries.forEach { (_, zonedTime, emotions) ->
+                        val yearMonth = YearMonth.from(zonedTime)
+                        entriesByMonth.getOrPut(yearMonth) { mutableListOf() }.add(emotions)
+                    }
+                    entriesByMonth.map { (yearMonth, monthEmotionLists) ->
+                        buildActivityTrendItem(
+                            periodKey = yearMonth.toString(),
+                            periodLabel = monthFormatter.format(yearMonth.atDay(1)),
+                            emotionLists = monthEmotionLists
+                        )
+                    }
                 }
             }
         }
+
+        val moodChangesTimeline = buildMoodChangesTimeline(
+            resolvedEntries = resolvedEntries,
+            rangeStartDate = rangeStartDate,
+            rangeEndDate = rangeEndDate,
+            locale = locale
+        )
 
         return HistoryTrendsData(
             rangeLabel = rangeLabel,
@@ -1398,11 +1490,184 @@ class HistoryViewModel(
             categoryStats = categoryStats,
             positiveToNegativeRatio = formatRatio(positiveCount, negativeCount, locale),
             positiveToNeutralRatio = formatRatio(positiveCount, neutralCount, locale),
+            moodChangesTimeline = moodChangesTimeline,
             emotionFrequencies = emotionFrequencies,
             unfeltEmotions = unfeltEmotions,
             activityGranularity = activityGranularity,
             activityBreakdown = activityBreakdown,
             previousTopFeelsComparison = previousTopFeelsComparison
+        )
+    }
+
+    private fun buildMoodChangesTimeline(
+        resolvedEntries: List<Triple<FeelEntry, ZonedDateTime, List<Emotion>>>,
+        rangeStartDate: LocalDate,
+        rangeEndDate: LocalDate,
+        locale: Locale
+    ): List<MoodTimelinePoint> {
+        if (resolvedEntries.isEmpty()) return emptyList()
+
+        val earliestEntryDate = resolvedEntries.last().second.toLocalDate()
+        val latestEntryDate = resolvedEntries.first().second.toLocalDate()
+        val effectiveEnd = if (latestEntryDate.isAfter(rangeEndDate)) latestEntryDate else rangeEndDate
+        val nominalSpanDays = ChronoUnit.DAYS.between(rangeStartDate, effectiveEnd)
+        val effectiveStart = when {
+            nominalSpanDays > MAX_UNCLAMPED_TIMELINE_DAYS && earliestEntryDate.isAfter(rangeStartDate) -> {
+                earliestEntryDate
+            }
+            earliestEntryDate.isBefore(rangeStartDate) -> earliestEntryDate
+            else -> rangeStartDate
+        }
+
+        val countsByDate = HashMap<LocalDate, IntArray>()
+        resolvedEntries.forEach { (_, zonedTime, emotions) ->
+            val date = zonedTime.toLocalDate()
+            val counts = countsByDate.getOrPut(date) { IntArray(3) }
+            emotions.forEach { emotion ->
+                when (emotion.category) {
+                    EmotionCategory.POSITIVE -> counts[0]++
+                    EmotionCategory.NEUTRAL -> counts[1]++
+                    EmotionCategory.NEGATIVE -> counts[2]++
+                }
+            }
+        }
+
+        val totalDays = (ChronoUnit.DAYS.between(effectiveStart, effectiveEnd) + 1L).coerceAtLeast(1L)
+        val shortDateFormatter = DateTimeFormatter.ofPattern(TIMELINE_SHORT_DATE_PATTERN, locale)
+
+        if (totalDays <= MAX_DAILY_TIMELINE_DAYS) {
+            return List(totalDays.toInt()) { offset ->
+                val date = effectiveStart.plusDays(offset.toLong())
+                val counts = countsByDate[date]
+                createMoodTimelinePoint(
+                    periodKey = date.toString(),
+                    axisLabel = shortDateFormatter.format(date),
+                    positiveCount = counts?.get(0) ?: 0,
+                    neutralCount = counts?.get(1) ?: 0,
+                    negativeCount = counts?.get(2) ?: 0
+                )
+            }
+        }
+
+        if (totalDays <= MAX_WEEKLY_TIMELINE_DAYS) {
+            val points = mutableListOf<MoodTimelinePoint>()
+            var bucketStart = effectiveStart
+            while (!bucketStart.isAfter(effectiveEnd)) {
+                val candidateEnd = bucketStart.plusDays(6)
+                val bucketEnd = if (candidateEnd.isAfter(effectiveEnd)) effectiveEnd else candidateEnd
+                var positive = 0
+                var neutral = 0
+                var negative = 0
+                var cursor = bucketStart
+                while (!cursor.isAfter(bucketEnd)) {
+                    countsByDate[cursor]?.let { counts ->
+                        positive += counts[0]
+                        neutral += counts[1]
+                        negative += counts[2]
+                    }
+                    cursor = cursor.plusDays(1)
+                }
+                val labelDate = if (bucketEnd == effectiveEnd) bucketEnd else bucketStart
+                points.add(
+                    createMoodTimelinePoint(
+                        periodKey = "${bucketStart}_$bucketEnd",
+                        axisLabel = shortDateFormatter.format(labelDate),
+                        positiveCount = positive,
+                        neutralCount = neutral,
+                        negativeCount = negative
+                    )
+                )
+                bucketStart = bucketEnd.plusDays(1)
+            }
+            return points
+        }
+
+        val startMonth = YearMonth.from(effectiveStart)
+        val endMonth = YearMonth.from(effectiveEnd)
+        val totalMonths = ChronoUnit.MONTHS.between(startMonth, endMonth) + 1L
+
+        if (totalMonths <= MAX_MONTHLY_TIMELINE_BUCKETS) {
+            val countsByMonth = HashMap<YearMonth, IntArray>()
+            countsByDate.forEach { (date, counts) ->
+                val ym = YearMonth.from(date)
+                val target = countsByMonth.getOrPut(ym) { IntArray(3) }
+                target[0] += counts[0]
+                target[1] += counts[1]
+                target[2] += counts[2]
+            }
+            val monthPattern = if (startMonth.year != endMonth.year) {
+                TIMELINE_MONTH_YEAR_PATTERN
+            } else {
+                TIMELINE_MONTH_ONLY_PATTERN
+            }
+            val monthFormatter = DateTimeFormatter.ofPattern(monthPattern, locale)
+            return List(totalMonths.toInt()) { offset ->
+                val ym = startMonth.plusMonths(offset.toLong())
+                val counts = countsByMonth[ym]
+                createMoodTimelinePoint(
+                    periodKey = ym.toString(),
+                    axisLabel = monthFormatter.format(ym.atDay(1)),
+                    positiveCount = counts?.get(0) ?: 0,
+                    neutralCount = counts?.get(1) ?: 0,
+                    negativeCount = counts?.get(2) ?: 0
+                )
+            }
+        }
+
+        val bucketCount = MAX_LONG_TIMELINE_BUCKETS
+        val bucketCounts = Array(bucketCount) { IntArray(3) }
+        val maxSpanDays = (totalDays - 1L).coerceAtLeast(1L)
+        countsByDate.forEach { (date, counts) ->
+            val dayOffset = ChronoUnit.DAYS.between(effectiveStart, date).coerceIn(0L, maxSpanDays)
+            val bucketIndex = ((dayOffset * bucketCount) / totalDays).toInt().coerceIn(0, bucketCount - 1)
+            bucketCounts[bucketIndex][0] += counts[0]
+            bucketCounts[bucketIndex][1] += counts[1]
+            bucketCounts[bucketIndex][2] += counts[2]
+        }
+        val longFormatter = DateTimeFormatter.ofPattern(
+            if (totalMonths > 120L) TIMELINE_YEAR_ONLY_PATTERN else TIMELINE_MONTH_YEAR_PATTERN,
+            locale
+        )
+        return List(bucketCount) { index ->
+            val labelOffset = if (index == bucketCount - 1) {
+                maxSpanDays
+            } else {
+                (index.toLong() * maxSpanDays) / (bucketCount - 1).toLong()
+            }
+            val labelDate = effectiveStart.plusDays(labelOffset)
+            val counts = bucketCounts[index]
+            createMoodTimelinePoint(
+                periodKey = "bucket_${index}_$labelDate",
+                axisLabel = longFormatter.format(labelDate),
+                positiveCount = counts[0],
+                neutralCount = counts[1],
+                negativeCount = counts[2]
+            )
+        }
+    }
+
+    private fun createMoodTimelinePoint(
+        periodKey: String,
+        axisLabel: String,
+        positiveCount: Int,
+        neutralCount: Int,
+        negativeCount: Int
+    ): MoodTimelinePoint {
+        val total = positiveCount + neutralCount + negativeCount
+        if (total <= 0) {
+            return MoodTimelinePoint(
+                periodKey = periodKey,
+                axisLabel = axisLabel,
+                hasData = false
+            )
+        }
+        return MoodTimelinePoint(
+            periodKey = periodKey,
+            axisLabel = axisLabel,
+            hasData = true,
+            positivePercentage = (positiveCount * 100f) / total.toFloat(),
+            neutralPercentage = (neutralCount * 100f) / total.toFloat(),
+            negativePercentage = (negativeCount * 100f) / total.toFloat()
         )
     }
 
@@ -1460,6 +1725,15 @@ class HistoryViewModel(
         private const val WEEK_DATE_PATTERN = "dd/MM/yyyy"
         private const val MONTH_HEADER_PATTERN = "MMMM yyyy"
         private const val MONTH_GROUP_HEADER_PATTERN = "MMMM - yyyy"
+        private const val TIMELINE_SHORT_DATE_PATTERN = "M/d"
+        private const val TIMELINE_MONTH_ONLY_PATTERN = "MMM"
+        private const val TIMELINE_MONTH_YEAR_PATTERN = "M/yy"
+        private const val TIMELINE_YEAR_ONLY_PATTERN = "yyyy"
+        private const val MAX_DAILY_TIMELINE_DAYS = 35L
+        private const val MAX_WEEKLY_TIMELINE_DAYS = 185L
+        private const val MAX_UNCLAMPED_TIMELINE_DAYS = 731L
+        private const val MAX_MONTHLY_TIMELINE_BUCKETS = 36L
+        private const val MAX_LONG_TIMELINE_BUCKETS = 24
         const val MAX_EXPORT_WEEKS = 4
         const val MAX_EXPORT_MONTHS = 9999
         const val MIN_FEELS_FOR_UNFELT = 60

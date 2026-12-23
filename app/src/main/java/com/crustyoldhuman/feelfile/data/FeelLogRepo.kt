@@ -439,6 +439,26 @@ class FeelLogRepository private constructor(
         }
     }
 
+    fun isTrendsEmotionFrequencyExpanded(): Boolean {
+        return prefs.getBoolean(KEY_TRENDS_EMOTION_FREQUENCY_EXPANDED, true)
+    }
+
+    fun setTrendsEmotionFrequencyExpanded(expanded: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_TRENDS_EMOTION_FREQUENCY_EXPANDED, expanded)
+        }
+    }
+
+    fun isTrendsUnfeltEmotionsExpanded(): Boolean {
+        return prefs.getBoolean(KEY_TRENDS_UNFELT_EMOTIONS_EXPANDED, false)
+    }
+
+    fun setTrendsUnfeltEmotionsExpanded(expanded: Boolean) {
+        prefs.edit {
+            putBoolean(KEY_TRENDS_UNFELT_EMOTIONS_EXPANDED, expanded)
+        }
+    }
+
     fun getTrendsRangeSelection(): SavedTrendsRange {
         val modeName = prefs.getString(KEY_TRENDS_RANGE_MODE, null)
         val amount = if (prefs.contains(KEY_TRENDS_RANGE_AMOUNT)) {
@@ -535,6 +555,8 @@ class FeelLogRepository private constructor(
         private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
         private const val KEY_LAST_UPDATE_CHECK_MILLIS = "last_update_check_millis"
         private const val KEY_TRENDS_RANGE_EXPANDED = "trends_range_expanded"
+        private const val KEY_TRENDS_EMOTION_FREQUENCY_EXPANDED = "trends_emotion_frequency_expanded"
+        private const val KEY_TRENDS_UNFELT_EMOTIONS_EXPANDED = "trends_unfelt_emotions_expanded"
         private const val KEY_TRENDS_RANGE_MODE = "trends_range_mode"
         private const val KEY_TRENDS_RANGE_AMOUNT = "trends_range_amount"
         private const val KEY_TRENDS_RANGE_START_DATE = "trends_range_start_date"

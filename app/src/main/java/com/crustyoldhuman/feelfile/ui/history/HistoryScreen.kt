@@ -103,6 +103,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -120,13 +121,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.crustyoldhuman.feelfile.export.ExportFileFormat
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCatalog
@@ -152,6 +160,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private const val UNFELT_GRID_COLUMNS = 4
@@ -325,6 +334,7 @@ fun HistoryScreen(
     onToggleTrendsUnfeltEmotionsExpand: () -> Unit,
     onOpenExportDialog: () -> Unit,
     onDismissExportDialog: () -> Unit,
+    onExportFormatSelect: (ExportFileFormat) -> Unit,
     onExportUnitSelect: (ExportRangeUnit) -> Unit,
     onExportAmountTextChange: (String) -> Unit,
     onExportAmountStep: (Int) -> Unit,
@@ -361,7 +371,7 @@ fun HistoryScreen(
         shouldStart = hasEntriesOpened
     )
     val trendsEntranceState = rememberStaggeredRiseEntrance(
-        maxStaggerIndex = 5,
+        maxStaggerIndex = 6,
         staggerStepMs = 55f,
         itemDurationMs = 330f,
         shouldStart = hasTrendsOpened
@@ -1008,11 +1018,13 @@ fun HistoryScreen(
 
     if (uiState.isExportDialogVisible) {
         ExportHistoryDialog(
+            format = uiState.exportFormat,
             unit = uiState.exportUnit,
             amountText = uiState.exportAmountText,
             fileName = uiState.exportFileName,
             errorMessage = uiState.exportErrorMessage,
             isExporting = uiState.isExporting,
+            onFormatSelect = onExportFormatSelect,
             onUnitSelect = onExportUnitSelect,
             onAmountTextChange = onExportAmountTextChange,
             onAmountStep = onExportAmountStep,
@@ -1582,14 +1594,17 @@ private fun HistoryTrendsContent(
     val unfeltRows = remember(trendsData?.unfeltEmotions) {
         trendsData?.unfeltEmotions?.chunked(UNFELT_GRID_COLUMNS).orEmpty()
     }
-    val activityGroupIndex = 3
-    val freqGroupIndex = if (activityCount > 0) 4 else 3
+    val hasMoodChanges = trendsData?.moodChangesTimeline?.isNotEmpty() == true
+    val moodChangesItemCount = if (hasMoodChanges) 1 else 0
+    val activityGroupIndex = 3 + moodChangesItemCount
+    val freqGroupIndex = activityGroupIndex + if (activityCount > 0) 1 else 0
     val unfeltGroupIndex = freqGroupIndex + if (freqCount > 0) 1 else 0
     val firstAnimatedGroupIndex = remember {
         val firstVisibleItem = listState.firstVisibleItemIndex
-        val freqStartItem = 3 + activityVisibleItemCount
+        val activityStartItem = 3 + moodChangesItemCount
+        val freqStartItem = activityStartItem + activityVisibleItemCount
         when {
-            firstVisibleItem <= 2 -> firstVisibleItem
+            firstVisibleItem < activityStartItem -> firstVisibleItem
             activityVisibleItemCount > 0 && firstVisibleItem < freqStartItem -> activityGroupIndex
             freqVisibleItemCount > 0 && firstVisibleItem < freqStartItem + freqVisibleItemCount -> freqGroupIndex
             else -> unfeltGroupIndex
@@ -1677,6 +1692,23 @@ private fun HistoryTrendsContent(
                             .staggeredRiseEntrance(entranceState, 2 - firstAnimatedGroupIndex)
                             .padding(top = 12.dp)
                     )
+                }
+
+                if (trendsData.moodChangesTimeline.isNotEmpty()) {
+                    item(key = "trends_mood_changes", contentType = "trends_mood_changes") {
+                        TrendsMoodChangesCard(
+                            timeline = trendsData.moodChangesTimeline,
+                            cardColors = cardColors,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = itemFadeInSpec,
+                                    placementSpec = itemPlacementSpec,
+                                    fadeOutSpec = itemFadeOutSpec
+                                )
+                                .staggeredRiseEntrance(entranceState, 3 - firstAnimatedGroupIndex)
+                                .padding(top = 12.dp)
+                        )
+                    }
                 }
 
                 if (trendsData.activityBreakdown.isNotEmpty()) {
@@ -2737,6 +2769,304 @@ private fun RatioSplitBarRow(
 }
 
 @Composable
+private fun TrendsMoodChangesCard(
+    timeline: List<MoodTimelinePoint>,
+    cardColors: androidx.compose.material3.CardColors,
+    modifier: Modifier = Modifier
+) {
+    val positiveColor = categoryVisualColors(EmotionCategory.POSITIVE).barFill
+    val neutralColor = categoryVisualColors(EmotionCategory.NEUTRAL).barFill
+    val negativeColor = categoryVisualColors(EmotionCategory.NEGATIVE).barFill
+
+    OutlinedCard(
+        colors = cardColors,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Mood Changes Over Time",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MoodGraphLegendItem(
+                    label = EmotionCategory.POSITIVE.displayName,
+                    color = positiveColor
+                )
+                MoodGraphLegendItem(
+                    label = EmotionCategory.NEUTRAL.displayName,
+                    color = neutralColor
+                )
+                MoodGraphLegendItem(
+                    label = EmotionCategory.NEGATIVE.displayName,
+                    color = negativeColor
+                )
+            }
+
+            TrendsMoodChangesGraph(
+                timeline = timeline,
+                positiveColor = positiveColor,
+                neutralColor = neutralColor,
+                negativeColor = negativeColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(152.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoodGraphLegendItem(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .background(color = color, shape = CircleShape)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun TrendsMoodChangesGraph(
+    timeline: List<MoodTimelinePoint>,
+    positiveColor: Color,
+    neutralColor: Color,
+    negativeColor: Color,
+    modifier: Modifier = Modifier
+) {
+    if (timeline.isEmpty()) return
+
+    val textMeasurer = rememberTextMeasurer()
+    val axisTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val axisLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.9f)
+    val baseLabelStyle = MaterialTheme.typography.labelSmall
+    val axisTextStyle = remember(baseLabelStyle, axisTextColor) {
+        baseLabelStyle.copy(
+            fontSize = 10.sp,
+            color = axisTextColor
+        )
+    }
+
+    val yTickValues = remember { listOf(100, 75, 50, 25, 0) }
+    val yLabelLayouts = remember(axisTextStyle, textMeasurer) {
+        yTickValues.map { pct ->
+            textMeasurer.measure(
+                text = "$pct%",
+                style = axisTextStyle,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+    val xLabelLayouts = remember(timeline, axisTextStyle, textMeasurer) {
+        timeline.map { point ->
+            textMeasurer.measure(
+                text = point.axisLabel,
+                style = axisTextStyle,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+
+    Canvas(
+        modifier = modifier.semantics {
+            contentDescription = "Mood changes over time line chart"
+        }
+    ) {
+        val yAxisLabelWidth = yLabelLayouts.maxOf { it.size.width }.toFloat()
+        val yLabelHalfHeight = yLabelLayouts.first().size.height / 2f
+        val xLabelHeight = xLabelLayouts.maxOf { it.size.height }.toFloat()
+        val dotRadius = if (timeline.size > 14) 3.dp.toPx() else 3.75.dp.toPx()
+        val lineStrokeWidth = 2.2.dp.toPx()
+        val axisStrokeWidth = 1.dp.toPx()
+        val tickLength = 3.dp.toPx()
+        val dashEffect = PathEffect.dashPathEffect(
+            intervals = floatArrayOf(4.dp.toPx(), 4.dp.toPx()),
+            phase = 0f
+        )
+
+        val plotTop = maxOf(yLabelHalfHeight, dotRadius + 2.dp.toPx())
+        val plotBottom = (size.height - xLabelHeight - 8.dp.toPx()).coerceAtLeast(plotTop + 1f)
+        val plotHeight = (plotBottom - plotTop).coerceAtLeast(1f)
+        val plotLeft = yAxisLabelWidth + 8.dp.toPx()
+        val rightEdgeReserve = maxOf(xLabelLayouts.last().size.width / 2f, dotRadius + 2.dp.toPx())
+        val plotRight = (size.width - rightEdgeReserve).coerceAtLeast(plotLeft + 1f)
+        val plotWidth = (plotRight - plotLeft).coerceAtLeast(1f)
+        val xInset = if (timeline.size == 1) {
+            0f
+        } else {
+            (dotRadius + 4.dp.toPx()).coerceAtMost(plotWidth / 4f)
+        }
+        val plotContentLeft = plotLeft + xInset
+        val plotContentRight = (plotRight - xInset).coerceAtLeast(plotContentLeft)
+        val plotContentWidth = (plotContentRight - plotContentLeft).coerceAtLeast(1f)
+
+        fun yForPercent(percent: Float): Float {
+            val clamped = percent.coerceIn(0f, 100f)
+            return plotBottom - (clamped / 100f) * plotHeight
+        }
+
+        fun xForIndex(index: Int): Float {
+            return if (timeline.size == 1) {
+                plotLeft + plotWidth / 2f
+            } else {
+                plotContentLeft + (index.toFloat() / (timeline.size - 1).toFloat()) * plotContentWidth
+            }
+        }
+
+        // Y-axis ticks, percentage labels, and horizontal reference gridlines
+        yTickValues.forEachIndexed { index, pct ->
+            val y = yForPercent(pct.toFloat())
+            val layout = yLabelLayouts[index]
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(
+                    x = (yAxisLabelWidth - layout.size.width).coerceAtLeast(0f),
+                    y = y - layout.size.height / 2f
+                )
+            )
+            drawLine(
+                color = if (pct == 0) axisLineColor else gridLineColor,
+                start = Offset(plotLeft, y),
+                end = Offset(plotRight, y),
+                strokeWidth = axisStrokeWidth,
+                pathEffect = if (pct == 0) null else dashEffect
+            )
+        }
+
+        // Vertical Y-axis line
+        drawLine(
+            color = axisLineColor,
+            start = Offset(plotLeft, plotTop),
+            end = Offset(plotLeft, plotBottom),
+            strokeWidth = axisStrokeWidth
+        )
+
+        // X-axis date labels (auto-thinned only when needed to fit container width without overlap)
+        val minLabelGapPx = 5.dp.toPx()
+        val maxXLabelWidth = xLabelLayouts.maxOf { it.size.width }.toFloat()
+        val maxLabelsFit = (plotContentWidth / (maxXLabelWidth + minLabelGapPx))
+            .toInt()
+            .plus(1)
+            .coerceAtLeast(2)
+
+        val visibleLabelIndices = buildList {
+            if (timeline.size == 1) {
+                add(0)
+            } else {
+                val step = if (timeline.size <= maxLabelsFit) {
+                    1
+                } else {
+                    ceil((timeline.size - 1).toDouble() / (maxLabelsFit - 1).toDouble())
+                        .toInt()
+                        .coerceAtLeast(1)
+                }
+                var index = 0
+                while (index < timeline.lastIndex) {
+                    add(index)
+                    index += step
+                }
+                if (size > 1) {
+                    val prevIndex = last()
+                    val prevHalfWidth = xLabelLayouts[prevIndex].size.width / 2f
+                    val lastHalfWidth = xLabelLayouts[timeline.lastIndex].size.width / 2f
+                    if (xForIndex(timeline.lastIndex) - xForIndex(prevIndex) < prevHalfWidth + lastHalfWidth + minLabelGapPx) {
+                        removeAt(size - 1)
+                    }
+                }
+                add(timeline.lastIndex)
+            }
+        }
+
+        val labelTopY = plotBottom + 6.dp.toPx()
+        visibleLabelIndices.forEach { index ->
+            val x = xForIndex(index)
+            drawLine(
+                color = axisLineColor,
+                start = Offset(x, plotBottom),
+                end = Offset(x, plotBottom + tickLength),
+                strokeWidth = axisStrokeWidth
+            )
+            val layout = xLabelLayouts[index]
+            val clampedX = (x - layout.size.width / 2f)
+                .coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f))
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(clampedX, labelTopY)
+            )
+        }
+
+        // Plot series (Negative -> Neutral -> Positive so Positive renders cleanly on top at overlaps)
+        val seriesSpecs = listOf(
+            negativeColor to { point: MoodTimelinePoint -> point.negativePercentage },
+            neutralColor to { point: MoodTimelinePoint -> point.neutralPercentage },
+            positiveColor to { point: MoodTimelinePoint -> point.positivePercentage }
+        )
+
+        seriesSpecs.forEach { (seriesColor, valueSelector) ->
+            val plottedOffsets = ArrayList<Offset>(timeline.size)
+            timeline.forEachIndexed { index, point ->
+                if (point.hasData) {
+                    plottedOffsets.add(Offset(xForIndex(index), yForPercent(valueSelector(point))))
+                }
+            }
+
+            if (plottedOffsets.size >= 2) {
+                val linePath = Path().apply {
+                    moveTo(plottedOffsets[0].x, plottedOffsets[0].y)
+                    for (i in 1 until plottedOffsets.size) {
+                        lineTo(plottedOffsets[i].x, plottedOffsets[i].y)
+                    }
+                }
+                drawPath(
+                    path = linePath,
+                    color = seriesColor,
+                    style = Stroke(
+                        width = lineStrokeWidth,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+
+            plottedOffsets.forEach { center ->
+                drawCircle(
+                    color = seriesColor,
+                    radius = dotRadius,
+                    center = center
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun StackedCategoryBar(
     positiveCount: Int,
     neutralCount: Int,
@@ -3193,11 +3523,13 @@ private fun ThreeDotMenuIcon(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ExportHistoryDialog(
+    format: ExportFileFormat,
     unit: ExportRangeUnit,
     amountText: String,
     fileName: String,
     errorMessage: String?,
     isExporting: Boolean,
+    onFormatSelect: (ExportFileFormat) -> Unit,
     onUnitSelect: (ExportRangeUnit) -> Unit,
     onAmountTextChange: (String) -> Unit,
     onAmountStep: (Int) -> Unit,
@@ -3228,9 +3560,78 @@ private fun ExportHistoryDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Select how far back to export as an HTML file.",
+                    text = "Choose a file format and how far back to export.",
                     style = MaterialTheme.typography.bodyMedium
                 )
+
+                val indianRed = Color(0xFFCD5C5C)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ExportFormatOptionCard(
+                        title = "HTML",
+                        subtitle = "Export & Import",
+                        isSelected = format == ExportFileFormat.HTML,
+                        enabled = !isExporting,
+                        onClick = { onFormatSelect(ExportFileFormat.HTML) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ExportFormatOptionCard(
+                        title = "PDF",
+                        subtitle = "Export Only",
+                        isSelected = format == ExportFileFormat.PDF,
+                        enabled = !isExporting,
+                        onClick = { onFormatSelect(ExportFileFormat.PDF) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (format == ExportFileFormat.PDF) {
+                            Text(
+                                text = buildAnnotatedString {
+                                    append("EXPORT ")
+                                    withStyle(SpanStyle(color = indianRed, fontWeight = FontWeight.Bold)) {
+                                        append("ONLY")
+                                    }
+                                    append(" — Cannot Be Imported")
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "For sharing, viewing, or printing only. Do not use PDF to back up your entries — choose HTML instead.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        } else {
+                            Text(
+                                text = "Recommended for Backups",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Contains your complete database, and is the only way to import entries back into FeelFile. Supports sharing, viewing, & printing from any device with an internet browser.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3303,7 +3704,7 @@ private fun ExportHistoryDialog(
                     singleLine = true,
                     label = { Text(text = "File name") },
                     placeholder = { Text(text = "Leave blank for default") },
-                    suffix = { Text(text = ".html") },
+                    suffix = { Text(text = format.extension) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -3321,7 +3722,7 @@ private fun ExportHistoryDialog(
                 onClick = onConfirmExport,
                 enabled = isInputValid && !isExporting
             ) {
-                Text(text = if (isExporting) "Preparing..." else "Export")
+                Text(text = if (isExporting) "Preparing..." else "Export ${format.label}")
             }
         },
         dismissButton = {
@@ -3333,6 +3734,72 @@ private fun ExportHistoryDialog(
             }
         }
     )
+}
+
+@Composable
+private fun ExportFormatOptionCard(
+    title: String,
+    subtitle: String,
+    isSelected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        contentColor = contentColor,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .semantics {
+                selected = isSelected
+                role = Role.RadioButton
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
 
 private object HistoryEmotionIconCache {
@@ -3739,6 +4206,7 @@ private fun HistoryScreenPreview() {
             onToggleTrendsUnfeltEmotionsExpand = {},
             onOpenExportDialog = {},
             onDismissExportDialog = {},
+            onExportFormatSelect = {},
             onExportUnitSelect = {},
             onExportAmountTextChange = {},
             onExportAmountStep = {},

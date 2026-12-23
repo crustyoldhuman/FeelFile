@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.crustyoldhuman.feelfile.ui.history
 
+import com.crustyoldhuman.feelfile.export.ExportFileFormat
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.model.Emotion
 import com.crustyoldhuman.feelfile.model.EmotionCategory
@@ -62,8 +63,8 @@ data class EmotionTrendItem(
 )
 
 enum class TrendsActivityGranularity(val sectionTitle: String) {
-    WEEKLY("Weekly Activity"),
-    MONTHLY("Monthly Activity")
+    WEEKLY("Weekly Trends"),
+    MONTHLY("Monthly Trends")
 }
 
 data class ActivityTrendItem(
@@ -74,6 +75,15 @@ data class ActivityTrendItem(
     val positiveCount: Int,
     val neutralCount: Int,
     val negativeCount: Int
+)
+
+data class MoodTimelinePoint(
+    val periodKey: String,
+    val axisLabel: String,
+    val hasData: Boolean,
+    val positivePercentage: Float = 0f,
+    val neutralPercentage: Float = 0f,
+    val negativePercentage: Float = 0f
 )
 
 data class PreviousTopFeelsComparison(
@@ -92,6 +102,7 @@ data class HistoryTrendsData(
     val categoryStats: List<CategoryTrendStat>,
     val positiveToNegativeRatio: String,
     val positiveToNeutralRatio: String,
+    val moodChangesTimeline: List<MoodTimelinePoint> = emptyList(),
     val emotionFrequencies: List<EmotionTrendItem>,
     val unfeltEmotions: List<Emotion>,
     val activityGranularity: TrendsActivityGranularity,
@@ -107,6 +118,11 @@ data class HistoryImportPreview(
     val dateSpan: String,
     val isLegacyFormat: Boolean,
     val newCustomEmotionsCount: Int = 0
+)
+
+data class PendingHistoryExport(
+    val fileName: String,
+    val format: ExportFileFormat
 )
 
 data class HistoryStatusDialogState(
@@ -136,12 +152,13 @@ data class HistoryUiState(
     val isTrendsEmotionFrequencyExpanded: Boolean = true,
     val isTrendsUnfeltEmotionsExpanded: Boolean = false,
     val isExportDialogVisible: Boolean = false,
+    val exportFormat: ExportFileFormat = ExportFileFormat.HTML,
     val exportUnit: ExportRangeUnit = ExportRangeUnit.WEEKS,
     val exportAmountText: String = "1",
     val exportFileName: String = "",
     val exportErrorMessage: String? = null,
     val isExporting: Boolean = false,
-    val pendingExportFileName: String? = null,
+    val pendingExport: PendingHistoryExport? = null,
     val pendingImportPicker: Boolean = false,
     val isImporting: Boolean = false,
     val pendingImportPreview: HistoryImportPreview? = null,

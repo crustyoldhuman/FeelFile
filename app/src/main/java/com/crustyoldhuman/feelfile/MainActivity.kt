@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
+import com.crustyoldhuman.feelfile.export.ExportFileFormat
 import com.crustyoldhuman.feelfile.reminders.ReminderNotificationHelper
 import com.crustyoldhuman.feelfile.reminders.ReminderScheduler
 import com.crustyoldhuman.feelfile.ui.common.FiledEmoteBitmapCache
@@ -53,13 +54,23 @@ class MainActivity : ComponentActivity() {
         refreshReminderPermissions()
     }
 
-    private val exportHistoryLauncher = registerForActivityResult(
-        ActivityResultContracts.CreateDocument("text/html")
+    private val exportHtmlHistoryLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument(ExportFileFormat.HTML.mimeType)
     ) { uri ->
         if (uri == null) {
             historyViewModel.onExportCancelled()
         } else {
-            writeHtmlExport(uri)
+            writePendingExport(uri)
+        }
+    }
+
+    private val exportPdfHistoryLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument(ExportFileFormat.PDF.mimeType)
+    ) { uri ->
+        if (uri == null) {
+            historyViewModel.onExportCancelled()
+        } else {
+            writePendingExport(uri)
         }
     }
 
@@ -121,10 +132,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(historyUiState.pendingExportFileName) {
-                    val fileName = historyUiState.pendingExportFileName ?: return@LaunchedEffect
+                LaunchedEffect(historyUiState.pendingExport) {
+                    val exportRequest = historyUiState.pendingExport ?: return@LaunchedEffect
                     historyViewModel.onExportPickerLaunched()
-                    exportHistoryLauncher.launch(fileName)
+                    when (exportRequest.format) {
+                        ExportFileFormat.HTML -> exportHtmlHistoryLauncher.launch(exportRequest.fileName)
+                        ExportFileFormat.PDF -> exportPdfHistoryLauncher.launch(exportRequest.fileName)
+                    }
                 }
 
                 LaunchedEffect(historyUiState.pendingImportPicker) {
@@ -226,6 +240,7 @@ class MainActivity : ComponentActivity() {
                             onToggleTrendsUnfeltEmotionsExpand = historyViewModel::onToggleTrendsUnfeltEmotionsExpand,
                             onOpenExportDialog = historyViewModel::onOpenExportDialog,
                             onDismissExportDialog = historyViewModel::onDismissExportDialog,
+                            onExportFormatSelect = historyViewModel::onExportFormatSelected,
                             onExportUnitSelect = historyViewModel::onExportUnitSelected,
                             onExportAmountTextChange = historyViewModel::onExportAmountTextChanged,
                             onExportAmountStep = historyViewModel::onExportAmountStepped,
@@ -381,10 +396,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun writeHtmlExport(uri: Uri) {
-        val html = historyViewModel.consumeStagedExportHtml()
-        if (html == null) {
-            historyViewModel.onExportCompleted(success = false)
+    private fun writePendingExport(uri: Uri) {
+        val payload = historyViewModel.consumeStagedExportPayload()
+        if (payload == null) {
+            historyViewModel.onExportCompleted(success = false, format = null)
             return
         }
 
@@ -397,12 +412,22 @@ class MainActivity : ComponentActivity() {
                         contentResolver.openOutputStream(uri)
                     } ?: error("Unable to open destination file.")
 
-                    stream.bufferedWriter(Charsets.UTF_8).use { writer ->
-                        writer.write(html)
+                    when (payload) {
+                        is HistoryViewModel.StagedExportPayload.Html -> {
+                            stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                                writer.write(payload.content)
+                            }
+                        }
+                        is HistoryViewModel.StagedExportPayload.Pdf -> {
+                            stream.use { output ->
+                                output.write(payload.bytes)
+                                output.flush()
+                            }
+                        }
                     }
                 }.isSuccess
             }
-            historyViewModel.onExportCompleted(success)
+            historyViewModel.onExportCompleted(success = success, format = payload.format)
         }
     }
 

@@ -24,6 +24,15 @@ enum class ExportRangeUnit(
     MONTHS("Months", "month")
 }
 
+enum class ExportFileFormat(
+    val label: String,
+    val extension: String,
+    val mimeType: String
+) {
+    HTML("HTML", ".html", "text/html"),
+    PDF("PDF", ".pdf", "application/pdf")
+}
+
 object HistoryHtmlExporter {
 
     internal const val BACKUP_SCRIPT_ID = "feelfile-backup"
@@ -36,7 +45,7 @@ object HistoryHtmlExporter {
     private const val MONTH_HEADER_PATTERN = "MMMM yyyy"
     private const val MAX_FILE_NAME_LENGTH = 120
     private val INVALID_FILE_NAME_CHARS = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
-    private val HTML_EXTENSION_REGEX = Regex("\\.html?$", RegexOption.IGNORE_CASE)
+    private val EXPORT_EXTENSION_REGEX = Regex("\\.(html?|pdf)$", RegexOption.IGNORE_CASE)
 
     private data class EmotionFrequency(
         val emotion: Emotion,
@@ -80,15 +89,16 @@ object HistoryHtmlExporter {
 
     fun resolveFileName(
         rawBaseName: String,
+        format: ExportFileFormat = ExportFileFormat.HTML,
         now: ZonedDateTime = ZonedDateTime.now(),
         locale: Locale = Locale.US
     ): String {
         val cleaned = sanitizeFileNameInput(rawBaseName)
             .trim()
-            .replace(HTML_EXTENSION_REGEX, "")
+            .replace(EXPORT_EXTENSION_REGEX, "")
             .trim { it == '.' || it.isWhitespace() }
         val baseName = cleaned.ifBlank { suggestedBaseFileName(now, locale) }
-        return "$baseName.html"
+        return "$baseName${format.extension}"
     }
 
     fun buildHtml(
