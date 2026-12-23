@@ -1,6 +1,6 @@
 <h1 align="center">
   <img width="100" alt="Icon" src="https://github.com/user-attachments/assets/c6cd565c-a396-4dca-9bd7-229f9e836870" />
-  FeelFile v1.2
+  FeelFile
 </h1>
 
 <p align=center>A highly polished and feature-rich journal to log and monitor your daily moods.<br>If you need to log your emotions because you suck at paying attention to them in some way then this app will help you do that.</p>
@@ -28,15 +28,16 @@
 - **Chronological Entry Log:** Newest-first list of logged entries with locale-aware date/time formatting (`MMM d, yyyy • h:mm a`), per-entry feel counts, and expandable cards displaying each emotion's icon, label, and category.
 - **Edit Mode & Deletion:** If you want to forget an entry entirely, delete it from the record. It never happened. 
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/bd618c42-99f7-4172-ba7e-6f36c4fb61df" />&nbsp;&nbsp;&nbsp;&nbsp;<img width="200" src="https://github.com/user-attachments/assets/a31bbf45-bb1c-48e1-b473-8e901e8a300f" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/9af40358-af5b-4a58-8248-3eec40aaf657" />&nbsp;&nbsp;<img width="200" src="https://github.com/user-attachments/assets/204d2925-39e9-4733-aa08-e53802ed8182" />&nbsp;&nbsp;<img width="200" src="https://github.com/user-attachments/assets/e14a2434-2aa6-437f-be1a-cdfe3f8576ed" /></p>
 
 ### Offline HTML Export & Import
 - **Self-Contained Reports:** Export history for any custom timeframe (**1–4 Weeks** or **1–9999 Months**) to a standalone, offline-readable `.html` file via Android's Storage Access Framework (SAF) file picker. `.html` was chosen because anyone can view it on any device with no software other than an internet browser, so you can easily send it to mental health professionals or anyone else. If other formats would be useful, let me know.
 - **Custom Filenames:** Pre-filled date-stamped default (`FeelFile_History_yyyy-MM-dd.html`) with editable input, filename sanitization, and automatic `.html` suffix enforcement
 - **Structured Report Output:** Includes summary, category badges, an emotion frequency table with distribution bars and entry percentages, and month-grouped entry cards
+- **Export Options:** Select either `.pdf` or `.html` to export your entries to a shareable, viewable, or printable format
 - Import your exported `.html` files to combine, restore, or transfer your entries
 
-<p align=center><img width="200" src="https://github.com/user-attachments/assets/c0e5ae34-af2b-4862-a0e3-56ff5092dcc6" /></p>
+<p align=center><img width="200" src="https://github.com/user-attachments/assets/954958c0-d94d-4e9d-9968-a0b9c63e06ec" /></p>
 
 ### Check-In Reminders ("Set Reminders")
 - **Flexible Recurring Schedules:** Create multiple weekly reminders with multi-day Sun–Sat selectors, 12-hour hour/minute steppers, `:00` / `:15` / `:30` / `:45` quick presets, and AM/PM toggles.
