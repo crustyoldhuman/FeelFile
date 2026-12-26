@@ -45,9 +45,9 @@ import androidx.compose.ui.unit.dp
 import com.crustyoldhuman.feelfile.model.EmotionCategory
 import com.crustyoldhuman.feelfile.ui.home.LocalSwirlPauseController
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -58,19 +58,15 @@ import kotlinx.coroutines.withContext
 
 private const val FLIGHT_DURATION_MS = 540f
 private const val FLASH_DURATION_MS = 240f
-private const val BASE_STAGGER_MS = 120f
-private const val MIN_STAGGER_MS = 105f
-private const val MIN_SPAWN_GAP_MS = 100f
-private const val MAX_STAGGER_WINDOW_MS = 1650f
+private const val INITIAL_SPAWN_DELAY_MS = 35f
+private const val BASE_STAGGER_MS = 100f
+private const val MIN_STAGGER_MS = 85f
+private const val MAX_STAGGER_WINDOW_MS = 1800f
 private const val START_SIZE_BUTTON_HEIGHT_RATIO = 1.45f
 private const val END_SIZE_BUTTON_HEIGHT_RATIO = 0.50f
-private const val MAX_FRAME_DELTA_MS = 50f
+private const val MAX_FRAME_DELTA_MS = 32f
 private const val FALLBACK_SPAWN_VIBRATION_DURATION_MS = 35L
-private const val MIN_SPAWN_VIBRATION_DURATION_MS = 25L
-private const val MIN_SPAWN_VIBRATION_OFF_GAP_MS = 65L
 private const val FALLBACK_SPAWN_VIBRATION_AMPLITUDE = 255
-private const val DEFAULT_PRIMITIVE_DURATION_MS = 12L
-private const val MAX_COMPOSITION_DELAY_MS = 1000L
 
 private val POSITIVE_FLASH_COLOR = Color(0xFF3EDB78)
 private val NEUTRAL_FLASH_COLOR = Color(0xFF5BA4F5)
@@ -305,31 +301,21 @@ fun FiledFeelsAnimationOverlay(
         } else {
             (1f / sqrt(particles.size / 3f)).coerceIn(0.55f, 1f)
         }
+        val spawnHapticEffect = vibrator?.let(::buildSpawnHapticEffect)
         var lastFrameNanos = 0L
         var elapsedMs = 0f
         var toastShown = false
-        var vibrationStarted = false
 
         while (isActive && elapsedMs < totalDurationMs) {
             withFrameNanos { frameNanos ->
                 if (lastFrameNanos == 0L) {
                     lastFrameNanos = frameNanos
                 } else {
-                    val rawDeltaMs = ((frameNanos - lastFrameNanos) / 1_000_000f)
-                        .coerceIn(0f, MAX_FRAME_DELTA_MS)
-                    elapsedMs += rawDeltaMs * animatorScale
+                    val rawDeltaMs = (frameNanos - lastFrameNanos) / 1_000_000f
+                    elapsedMs += (rawDeltaMs * animatorScale).coerceIn(0f, MAX_FRAME_DELTA_MS)
                     elapsedMsState.floatValue = elapsedMs
                     lastFrameNanos = frameNanos
                 }
-            }
-
-            if (!vibrationStarted) {
-                vibrationStarted = true
-                triggerSpawnWaveformVibration(
-                    vibrator = vibrator,
-                    particles = particles,
-                    animatorScale = animatorScale
-                )
             }
 
             val player = soundPlayerRef.instance
@@ -337,6 +323,12 @@ fun FiledFeelsAnimationOverlay(
                 if (!triggeredSpawn[index] && elapsedMs >= particles[index].startTimeMs) {
                     triggeredSpawn[index] = true
                     player?.play(volumeScale = soundVolumeScale)
+                    if (vibrator != null && spawnHapticEffect != null) {
+                        triggerSpawnHaptic(
+                            vibrator = vibrator,
+                            effect = spawnHapticEffect
+                        )
+                    }
                 }
             }
 
@@ -473,26 +465,31 @@ private fun buildParticles(
     } else {
         (MAX_STAGGER_WINDOW_MS / (count - 1)).coerceIn(MIN_STAGGER_MS, BASE_STAGGER_MS)
     }
-    val minStepMs = (staggerMs * 0.90f).coerceAtLeast(MIN_SPAWN_GAP_MS)
-    val maxStepMs = (staggerMs * 1.10f).coerceAtLeast(minStepMs)
     val startSizePx = targetButtonRect.height * START_SIZE_BUTTON_HEIGHT_RATIO
-    var currentStartTimeMs = 0f
+    val startY = screenHeight + startSizePx * 0.52f
+    val minHorizontalSeparation = screenWidth * 0.18f
+    var previousStartX = Float.NaN
 
     return items.mapIndexed { index, item ->
-        val startX = screenWidth * random.nextFloatRange(0.10f, 0.90f)
-        val startY = screenHeight + startSizePx * random.nextFloatRange(0.55f, 0.90f)
+        var startX = screenWidth * random.nextFloatRange(0.10f, 0.90f)
+        if (!previousStartX.isNaN()) {
+            var attempts = 0
+            while (abs(startX - previousStartX) < minHorizontalSeparation && attempts < 6) {
+                startX = screenWidth * random.nextFloatRange(0.10f, 0.90f)
+                attempts++
+            }
+        }
+        previousStartX = startX
+
         val targetX = targetButtonRect.center.x +
                 random.nextFloatRange(-0.34f, 0.34f) * targetButtonRect.width
         val targetY = targetButtonRect.center.y +
                 random.nextFloatRange(-0.18f, 0.18f) * targetButtonRect.height
         val controlX = (startX + random.nextFloatRange(-0.32f, 0.32f) * screenWidth)
             .coerceIn(screenWidth * 0.04f, screenWidth * 0.96f)
-        val controlY = startY + (targetY - startY) * random.nextFloatRange(0.28f, 0.68f)
-        if (index > 0) {
-            currentStartTimeMs += random.nextFloatRange(minStepMs, maxStepMs)
-        }
-        val startTimeMs = currentStartTimeMs
-        val flightDurationMs = FLIGHT_DURATION_MS * random.nextFloatRange(0.86f, 1.16f)
+        val controlY = startY + (targetY - startY) * random.nextFloatRange(0.45f, 0.55f)
+        val startTimeMs = INITIAL_SPAWN_DELAY_MS + index * staggerMs
+        val flightDurationMs = FLIGHT_DURATION_MS * random.nextFloatRange(0.95f, 1.05f)
         val flashColor = categoryFlashColor(item.category)
 
         EmoteFlightParticle(
@@ -525,104 +522,46 @@ private fun resolveVibrator(context: Context): Vibrator? {
     return vibrator?.takeIf { it.hasVibrator() }
 }
 
-private fun triggerSpawnWaveformVibration(
-    vibrator: Vibrator?,
-    particles: List<EmoteFlightParticle>,
-    animatorScale: Float
+private fun buildSpawnHapticEffect(vibrator: Vibrator): VibrationEffect {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val support = vibrator.areEffectsSupported(
+            VibrationEffect.EFFECT_HEAVY_CLICK,
+            VibrationEffect.EFFECT_CLICK
+        )
+        val heavyClickSupport = support.getOrNull(0)
+        val clickSupport = support.getOrNull(1)
+        if (heavyClickSupport == Vibrator.VIBRATION_EFFECT_SUPPORT_YES) {
+            return VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+        if (clickSupport == Vibrator.VIBRATION_EFFECT_SUPPORT_YES) {
+            return VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        }
+        if (heavyClickSupport != Vibrator.VIBRATION_EFFECT_SUPPORT_NO) {
+            return VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        }
+        val amplitude = if (vibrator.hasAmplitudeControl()) {
+            FALLBACK_SPAWN_VIBRATION_AMPLITUDE
+        } else {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        }
+        return VibrationEffect.createOneShot(FALLBACK_SPAWN_VIBRATION_DURATION_MS, amplitude)
+    }
+
+    return VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+}
+
+private fun triggerSpawnHaptic(
+    vibrator: Vibrator,
+    effect: VibrationEffect
 ) {
-    if (vibrator == null || particles.isEmpty() || animatorScale <= 0f) return
-
-    val sortedStartTimesMs = particles
-        .map { (it.startTimeMs / animatorScale).roundToLong().coerceAtLeast(0L) }
-        .sorted()
-
-    val effect = buildPrimitiveCompositionEffect(vibrator, sortedStartTimesMs)
-        ?: buildWaveformFallbackEffect(vibrator, sortedStartTimesMs, animatorScale)
-
     runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val attributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA)
+            val attributes = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
             vibrator.vibrate(effect, attributes)
         } else {
             vibrator.vibrate(effect)
         }
     }
-}
-
-private fun buildPrimitiveCompositionEffect(
-    vibrator: Vibrator,
-    sortedStartTimesMs: List<Long>
-): VibrationEffect? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-
-    val primitiveId = VibrationEffect.Composition.PRIMITIVE_CLICK
-    if (!vibrator.areAllPrimitivesSupported(primitiveId)) return null
-
-    val primitiveDurationMs = vibrator.getPrimitiveDurations(primitiveId)
-        .firstOrNull()
-        ?.takeIf { it > 0 }
-        ?.toLong()
-        ?: DEFAULT_PRIMITIVE_DURATION_MS
-
-    val composition = VibrationEffect.startComposition()
-    var cursorMs = 0L
-    for (index in sortedStartTimesMs.indices) {
-        val targetStartMs = sortedStartTimesMs[index]
-        val offMs = if (index == 0) {
-            targetStartMs.coerceIn(0L, MAX_COMPOSITION_DELAY_MS)
-        } else {
-            (targetStartMs - cursorMs)
-                .coerceIn(MIN_SPAWN_VIBRATION_OFF_GAP_MS, MAX_COMPOSITION_DELAY_MS)
-        }
-        composition.addPrimitive(primitiveId, 1.0f, offMs.toInt())
-        cursorMs += offMs + primitiveDurationMs
-    }
-
-    return composition.compose()
-}
-
-private fun buildWaveformFallbackEffect(
-    vibrator: Vibrator,
-    sortedStartTimesMs: List<Long>,
-    animatorScale: Float
-): VibrationEffect {
-    val pulseDurationMs = (FALLBACK_SPAWN_VIBRATION_DURATION_MS / animatorScale.coerceAtLeast(1f))
-        .roundToLong()
-        .coerceIn(MIN_SPAWN_VIBRATION_DURATION_MS, FALLBACK_SPAWN_VIBRATION_DURATION_MS)
-    val onAmplitude = if (vibrator.hasAmplitudeControl()) {
-        FALLBACK_SPAWN_VIBRATION_AMPLITUDE
-    } else {
-        VibrationEffect.DEFAULT_AMPLITUDE
-    }
-
-    val timings = ArrayList<Long>(sortedStartTimesMs.size * 2 + 1)
-    val amplitudes = ArrayList<Int>(sortedStartTimesMs.size * 2 + 1)
-    var cursorMs = 0L
-
-    for (index in sortedStartTimesMs.indices) {
-        val targetStartMs = sortedStartTimesMs[index]
-        val offMs = if (index == 0) {
-            targetStartMs
-        } else {
-            (targetStartMs - cursorMs).coerceAtLeast(MIN_SPAWN_VIBRATION_OFF_GAP_MS)
-        }
-        if (offMs > 0L) {
-            timings.add(offMs)
-            amplitudes.add(0)
-        }
-        timings.add(pulseDurationMs)
-        amplitudes.add(onAmplitude)
-        cursorMs += offMs + pulseDurationMs
-    }
-
-    timings.add(1L)
-    amplitudes.add(0)
-
-    return VibrationEffect.createWaveform(
-        timings.toLongArray(),
-        amplitudes.toIntArray(),
-        -1
-    )
 }
 
 private fun categoryFlashColor(category: EmotionCategory): Color {
