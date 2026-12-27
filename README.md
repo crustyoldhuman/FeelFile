@@ -3,7 +3,7 @@
   FeelFile
 </h1>
 
-<p align=center>A highly polished and feature-rich journal to log and monitor your daily moods.<br>If you need to log your emotions because you suck at paying attention to them in some way then this app will help you do that.</p>
+<p align=center>A highly polished and feature-rich journal to log and monitor your daily moods.<br>If you need to log your emotions because you suck at paying attention to them in some way then this app will help you do that.<br><br>⭐If you like it give it a star so I can put "Appreciated" in my FeelFile later tonight.</p>
 
 <p align=center>
 <img width="200" src="https://github.com/user-attachments/assets/7f36391c-b781-4959-8fbf-bd31e0de8864" />
