@@ -7,7 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.crustyoldhuman.feelfile.BuildConfig
 import com.crustyoldhuman.feelfile.data.FeelLogRepository
-import com.crustyoldhuman.feelfile.data.GitHubUpdateChecker
+import com.crustyoldhuman.feelfile.data.UpdateChecker
+import com.crustyoldhuman.feelfile.data.createUpdateChecker
 import com.crustyoldhuman.feelfile.ui.common.PendingFiledFeelsAnimation
 import com.crustyoldhuman.feelfile.ui.common.QueuedFeelingAnimationItem
 import kotlinx.coroutines.Job
@@ -19,7 +20,7 @@ import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val repository: FeelLogRepository,
-    private val updateChecker: GitHubUpdateChecker = GitHubUpdateChecker(),
+    private val updateChecker: UpdateChecker = createUpdateChecker(),
     private val currentVersionName: String = BuildConfig.VERSION_NAME
 ) : ViewModel() {
 
@@ -30,6 +31,7 @@ class HomeViewModel(
     private var nextFiledAnimationId: Long = 0L
 
     fun checkForUpdatesIfDue() {
+        if (!BuildConfig.ENABLE_UPDATE_CHECK) return
         if (updateCheckJob?.isActive == true) return
         val nowMillis = System.currentTimeMillis()
         val lastCheckMillis = repository.getLastUpdateCheckTimeMillis()

@@ -1,0 +1,11 @@
+Do you need to work on paying attention to your emotions for one reason or another? FeelFile is a local, offline-first mood and emotion tracker designed for quick check-ins and long-term self-reflection, sorta like a fitness tracker for your moods.
+
+Features:
+- Emotion Logging ("File your Feels"): Select multiple emotions per entry from 103 built-in emotions (30 Positive, 22 Neutral, 51 Negative) illustrated with Microsoft Fluent 3D Emoji icons, add custom feelings with over 300 bundled icons, attach optional context notes, and switch between Grouped and Alphabetical sorting.
+- Trends & Insights ("Your FeelFile"): Filter your history by custom week, month, or date-range windows to view overview metrics, previous-period top-emotion comparisons, mood balance and category ratios, mood changes over time, weekly/monthly activity, emotion frequency breakdowns, and emotions not felt.
+- Shifting, emotion-evoking polish: A gently shifty, tone morphing background makes the app never look the same twice. 
+- Entry animation: Watch your moods fly visually up to your FeelFile button on the home screen, complete with haptic feedback and sound effect. 
+- Chronological Entry Log: Browse entries grouped by month with expandable emotion and note details, plus edit mode to delete individual entries or full months.
+- Offline Export & Import: Export self-contained, offline-readable HTML reports (with embedded backup data) or paginated PDF reports via Android's system file picker, and import exported HTML files to restore or merge entries and custom feelings.
+- Check-In Reminders: Schedule recurring weekly reminders across selected days of the week with direct-to-logging notifications.
+- Private by Design: No accounts, no tracking, no analytics, and no internet permission in the F-Droid build. All data is stored locally on your device.

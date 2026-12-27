@@ -1,0 +1,5 @@
+- Initial F-Droid release (no internet permission or external update checker)
+- Log 103 built-in emotions across Positive, Neutral, and Negative categories plus custom feelings and optional context notes
+- Analyze trends, mood balance ratios, mood changes over time, and emotion frequencies
+- Export and import offline HTML backups or export PDF reports
+- Schedule recurring weekly check-in reminders

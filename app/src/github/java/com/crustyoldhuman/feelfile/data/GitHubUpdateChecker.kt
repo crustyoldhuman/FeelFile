@@ -9,17 +9,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-data class AppUpdateInfo(
-    val latestVersion: String,
-    val releaseUrl: String
-)
-
 class GitHubUpdateChecker(
     private val owner: String = GITHUB_OWNER,
     private val repo: String = GITHUB_REPO
-) {
+) : UpdateChecker {
 
-    suspend fun checkForUpdate(currentVersionName: String): AppUpdateInfo? {
+    override suspend fun checkForUpdate(currentVersionName: String): AppUpdateInfo? {
         val currentVersion = SemanticVersion.parse(currentVersionName) ?: return null
 
         return withContext(Dispatchers.IO) {
@@ -112,3 +107,5 @@ class GitHubUpdateChecker(
         private const val TIMEOUT_MS = 5_000
     }
 }
+
+fun createUpdateChecker(): UpdateChecker = GitHubUpdateChecker()
