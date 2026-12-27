@@ -4,6 +4,8 @@ package com.crustyoldhuman.feelfile.ui.history
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,6 +109,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -134,6 +137,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.crustyoldhuman.feelfile.export.ExportFileFormat
 import com.crustyoldhuman.feelfile.export.ExportRangeUnit
 import com.crustyoldhuman.feelfile.model.Emotion
@@ -151,6 +155,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -164,6 +169,15 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 private const val UNFELT_GRID_COLUMNS = 4
+private const val MONTH_EXPAND_MAX_STAGGER_INDEX = 7
+private const val MONTH_EXPAND_STAGGER_STEP_MS = 25f
+private const val MONTH_EXPAND_ITEM_DURATION_MS = 230f
+private const val MONTH_COLLAPSE_DURATION_MS = 180
+
+private data class ActiveMonthCollapse(
+    val monthKey: String,
+    val useOffscreenAnchor: Boolean
+)
 
 private class PendingMonthCollapseAnchor(
     val nonce: Long,
@@ -505,11 +519,19 @@ fun HistoryScreen(
                     val fallbackHeaderBaseHeightPx = with(density) { 52.dp.toPx().roundToInt() }
                     val fallbackEntryHeightPx = with(density) { 100.dp.toPx().roundToInt() }
                     val fallbackCollapseHeightPx = with(density) { 48.dp.toPx().roundToInt() }
-                    val collapseTuckPx = with(density) { 16.dp.toPx() }
+                    val expandSlidePx = with(density) { 22.dp.toPx() }
+                    val collapseTuckPx = with(density) { 22.dp.toPx() }
                     val revealSlidePx = with(density) { 20.dp.toPx() }
 
-                    var collapsingMonthKey by remember { mutableStateOf<String?>(null) }
-                    val bottomCollapseProgress = remember { Animatable(1f) }
+                    var expandingMonthKey by remember { mutableStateOf<String?>(null) }
+                    var expandingMonthItemCount by remember { mutableIntStateOf(0) }
+                    var activeExpandNonce by remember { mutableLongStateOf(0L) }
+                    var startedExpandNonce by remember { mutableLongStateOf(0L) }
+                    var nextExpandNonce by remember { mutableLongStateOf(0L) }
+                    val expandProgressMs = remember { Animatable(0f) }
+
+                    var activeCollapse by remember { mutableStateOf<ActiveMonthCollapse?>(null) }
+                    val collapseProgress = remember { Animatable(1f) }
                     val revealProgress = remember { Animatable(1f) }
                     val anchorClampOffsetY = remember { Animatable(0f) }
 
@@ -526,45 +548,102 @@ fun HistoryScreen(
                             activeAnchor.collapsedMonthKey !in uiState.expandedMonthKeys
                     val revealAnchor = activeAnchor?.takeIf { isAnchoredMonthCollapsed }
 
-                    LaunchedEffect(collapsingMonthKey) {
-                        val targetMonthKey = collapsingMonthKey ?: return@LaunchedEffect
+                    val monthAnimPauseToken = remember { Any() }
+                    LaunchedEffect(swirlPauseController) {
+                        if (swirlPauseController != null) {
+                            snapshotFlow {
+                                activeCollapse != null ||
+                                        expandingMonthKey != null ||
+                                        pendingCollapseAnchor != null
+                            }
+                                .distinctUntilChanged()
+                                .collect { paused ->
+                                    swirlPauseController.setPaused(monthAnimPauseToken, paused)
+                                }
+                        }
+                    }
+
+                    DisposableEffect(swirlPauseController) {
+                        onDispose {
+                            swirlPauseController?.setPaused(monthAnimPauseToken, false)
+                        }
+                    }
+
+                    LaunchedEffect(activeExpandNonce, expandingMonthKey) {
+                        val nonce = activeExpandNonce
+                        val targetMonthKey = expandingMonthKey
+                        if (nonce == 0L || targetMonthKey == null) return@LaunchedEffect
+                        try {
+                            val maxStaggerIndex = (expandingMonthItemCount - 1)
+                                .coerceIn(0, MONTH_EXPAND_MAX_STAGGER_INDEX)
+                            val totalDurationMs =
+                                maxStaggerIndex * MONTH_EXPAND_STAGGER_STEP_MS + MONTH_EXPAND_ITEM_DURATION_MS
+                            expandProgressMs.snapTo(0f)
+                            startedExpandNonce = nonce
+                            expandProgressMs.animateTo(
+                                targetValue = totalDurationMs,
+                                animationSpec = tween(
+                                    durationMillis = totalDurationMs.roundToInt(),
+                                    easing = LinearEasing
+                                )
+                            )
+                        } finally {
+                            if (activeExpandNonce == nonce && expandingMonthKey == targetMonthKey) {
+                                expandingMonthKey = null
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(activeCollapse) {
+                        val collapse = activeCollapse ?: return@LaunchedEffect
                         var handedOffToAnchor = false
                         try {
-                            bottomCollapseProgress.snapTo(1f)
-                            bottomCollapseProgress.animateTo(
+                            collapseProgress.snapTo(1f)
+                            collapseProgress.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(durationMillis = 160)
+                                animationSpec = tween(
+                                    durationMillis = MONTH_COLLAPSE_DURATION_MS,
+                                    easing = FastOutSlowInEasing
+                                )
                             )
                             val groups = currentMonthGroups
                             val expanded = currentExpandedMonthKeys
-                            val targetGroupIndex = groups.indexOfFirst { it.yearMonthKey == targetMonthKey }
-                            if (targetGroupIndex >= 0 && targetMonthKey in expanded) {
-                                nextAnchorNonce += 1L
-                                val anchor = computeMonthCollapseAnchor(
-                                    entriesListState = entriesListState,
-                                    monthGroups = groups,
-                                    expandedMonthKeys = expanded,
-                                    groupIndex = targetGroupIndex,
-                                    topGapPx = topGapPx,
-                                    expandedHeaderBottomGapPx = expandedHeaderBottomGapPx,
-                                    fallbackHeaderBaseHeightPx = fallbackHeaderBaseHeightPx,
-                                    fallbackEntryHeightPx = fallbackEntryHeightPx,
-                                    fallbackCollapseHeightPx = fallbackCollapseHeightPx,
-                                    nonce = nextAnchorNonce
-                                )
-                                revealProgress.snapTo(0f)
-                                anchorClampOffsetY.snapTo(anchor.topClampShiftPx.toFloat())
-                                pendingCollapseAnchor = anchor
-                                handedOffToAnchor = true
-                                currentOnToggleMonthExpand(targetMonthKey)
+                            val targetGroupIndex = groups.indexOfFirst { it.yearMonthKey == collapse.monthKey }
+                            if (targetGroupIndex >= 0 && collapse.monthKey in expanded) {
+                                if (collapse.useOffscreenAnchor) {
+                                    nextAnchorNonce += 1L
+                                    val anchor = computeMonthCollapseAnchor(
+                                        entriesListState = entriesListState,
+                                        monthGroups = groups,
+                                        expandedMonthKeys = expanded,
+                                        groupIndex = targetGroupIndex,
+                                        topGapPx = topGapPx,
+                                        expandedHeaderBottomGapPx = expandedHeaderBottomGapPx,
+                                        fallbackHeaderBaseHeightPx = fallbackHeaderBaseHeightPx,
+                                        fallbackEntryHeightPx = fallbackEntryHeightPx,
+                                        fallbackCollapseHeightPx = fallbackCollapseHeightPx,
+                                        nonce = nextAnchorNonce
+                                    )
+                                    revealProgress.snapTo(0f)
+                                    anchorClampOffsetY.snapTo(anchor.topClampShiftPx.toFloat())
+                                    pendingCollapseAnchor = anchor
+                                    handedOffToAnchor = true
+                                    currentOnToggleMonthExpand(collapse.monthKey)
+                                } else {
+                                    currentOnToggleMonthExpand(collapse.monthKey)
+                                    snapshotFlow {
+                                        collapse.monthKey !in currentExpandedMonthKeys ||
+                                                currentMonthGroups.none { it.yearMonthKey == collapse.monthKey }
+                                    }.first { it }
+                                }
                             }
                         } finally {
                             if (!handedOffToAnchor) {
-                                if (collapsingMonthKey == targetMonthKey) {
-                                    collapsingMonthKey = null
+                                if (activeCollapse == collapse) {
+                                    activeCollapse = null
                                 }
                                 withContext(NonCancellable) {
-                                    bottomCollapseProgress.snapTo(1f)
+                                    collapseProgress.snapTo(1f)
                                 }
                             }
                         }
@@ -621,11 +700,11 @@ fun HistoryScreen(
                             if (pendingCollapseAnchor?.nonce == anchor.nonce) {
                                 pendingCollapseAnchor = null
                             }
-                            if (collapsingMonthKey == anchor.collapsedMonthKey) {
-                                collapsingMonthKey = null
+                            if (activeCollapse?.monthKey == anchor.collapsedMonthKey) {
+                                activeCollapse = null
                             }
                             withContext(NonCancellable) {
-                                bottomCollapseProgress.snapTo(1f)
+                                collapseProgress.snapTo(1f)
                                 revealProgress.snapTo(1f)
                                 anchorClampOffsetY.snapTo(0f)
                             }
@@ -640,6 +719,7 @@ fun HistoryScreen(
                     val itemFadeOutSpec = remember { tween<Float>(durationMillis = 160) }
                     val itemPlacementSpec = remember {
                         spring(
+                            dampingRatio = 0.82f,
                             stiffness = Spring.StiffnessMediumLow,
                             visibilityThreshold = IntOffset.VisibilityThreshold
                         )
@@ -671,7 +751,8 @@ fun HistoryScreen(
                                 var flatItemIndex = 0
                                 uiState.monthGroups.forEachIndexed { groupIndex, group ->
                                     val isMonthExpanded = group.yearMonthKey in uiState.expandedMonthKeys
-                                    val isBottomCollapsing = collapsingMonthKey == group.yearMonthKey
+                                    val isMonthExpanding = expandingMonthKey == group.yearMonthKey
+                                    val isMonthCollapsing = activeCollapse?.monthKey == group.yearMonthKey
                                     val revealModifier = when {
                                         revealAnchor == null -> Modifier
                                         groupIndex <= revealAnchor.collapsedGroupIndex -> Modifier.graphicsLayer {
@@ -684,14 +765,35 @@ fun HistoryScreen(
                                         }
                                         else -> Modifier
                                     }
-                                    val collapsingItemModifier = if (isBottomCollapsing) {
-                                        Modifier.graphicsLayer {
-                                            val p = bottomCollapseProgress.value
-                                            alpha = p
-                                            translationY = -(1f - p) * collapseTuckPx
+                                    val collapsingItemModifier = Modifier.graphicsLayer {
+                                        val p = collapseProgress.value
+                                        alpha = p
+                                        translationY = -(1f - p) * collapseTuckPx
+                                        scaleY = 0.92f + 0.08f * p
+                                        transformOrigin = TransformOrigin(0.5f, 0f)
+                                    }
+                                    fun monthItemTransitionModifier(itemIndexInMonth: Int): Modifier = when {
+                                        isMonthCollapsing -> collapsingItemModifier
+                                        isMonthExpanding -> {
+                                            val delayMs = itemIndexInMonth
+                                                .coerceAtMost(MONTH_EXPAND_MAX_STAGGER_INDEX) *
+                                                    MONTH_EXPAND_STAGGER_STEP_MS
+                                            Modifier.graphicsLayer {
+                                                val elapsedMs = if (startedExpandNonce == activeExpandNonce) {
+                                                    expandProgressMs.value
+                                                } else {
+                                                    0f
+                                                }
+                                                val raw = ((elapsedMs - delayMs) / MONTH_EXPAND_ITEM_DURATION_MS)
+                                                    .coerceIn(0f, 1f)
+                                                val eased = FastOutSlowInEasing.transform(raw)
+                                                alpha = eased
+                                                translationY = -(1f - eased) * expandSlidePx
+                                                scaleY = 0.92f + 0.08f * eased
+                                                transformOrigin = TransformOrigin(0.5f, 0f)
+                                            }
                                         }
-                                    } else {
-                                        revealModifier
+                                        else -> revealModifier
                                     }
 
                                     val headerFlatIndex = flatItemIndex++
@@ -701,6 +803,7 @@ fun HistoryScreen(
                                     ) {
                                         Row(
                                             modifier = Modifier
+                                                .zIndex(1f)
                                                 .animateItem(
                                                     fadeInSpec = itemFadeInSpec,
                                                     placementSpec = itemPlacementSpec,
@@ -721,8 +824,27 @@ fun HistoryScreen(
                                             HistoryMonthHeaderCard(
                                                 headerLabel = group.headerLabel,
                                                 entryCount = group.entries.size,
-                                                isExpanded = isMonthExpanded,
-                                                onClick = { onToggleMonthExpand(group.yearMonthKey) },
+                                                isExpanded = isMonthExpanded && !isMonthCollapsing,
+                                                onClick = {
+                                                    if (activeCollapse != null || pendingCollapseAnchor != null) {
+                                                        return@HistoryMonthHeaderCard
+                                                    }
+                                                    if (isMonthExpanded) {
+                                                        if (expandingMonthKey == group.yearMonthKey) {
+                                                            expandingMonthKey = null
+                                                        }
+                                                        activeCollapse = ActiveMonthCollapse(
+                                                            monthKey = group.yearMonthKey,
+                                                            useOffscreenAnchor = false
+                                                        )
+                                                    } else {
+                                                        nextExpandNonce += 1L
+                                                        expandingMonthKey = group.yearMonthKey
+                                                        expandingMonthItemCount = group.entries.size + 1
+                                                        activeExpandNonce = nextExpandNonce
+                                                        onToggleMonthExpand(group.yearMonthKey)
+                                                    }
+                                                },
                                                 modifier = Modifier.weight(1f)
                                             )
 
@@ -785,11 +907,11 @@ fun HistoryScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .animateItem(
-                                                        fadeInSpec = itemFadeInSpec,
+                                                        fadeInSpec = if (isMonthExpanding) null else itemFadeInSpec,
                                                         placementSpec = itemPlacementSpec,
-                                                        fadeOutSpec = itemFadeOutSpec
+                                                        fadeOutSpec = if (isMonthCollapsing) null else itemFadeOutSpec
                                                     )
-                                                    .then(collapsingItemModifier)
+                                                    .then(monthItemTransitionModifier(entryIndex))
                                                     .staggeredRiseEntrance(
                                                         state = entriesEntranceState,
                                                         staggerIndex = entriesStartFlatIndex + entryIndex - entriesFirstAnimatedIndex
@@ -908,11 +1030,11 @@ fun HistoryScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .animateItem(
-                                                        fadeInSpec = itemFadeInSpec,
+                                                        fadeInSpec = if (isMonthExpanding) null else itemFadeInSpec,
                                                         placementSpec = itemPlacementSpec,
-                                                        fadeOutSpec = itemFadeOutSpec
+                                                        fadeOutSpec = if (isMonthCollapsing) null else itemFadeOutSpec
                                                     )
-                                                    .then(collapsingItemModifier)
+                                                    .then(monthItemTransitionModifier(group.entries.size))
                                                     .staggeredRiseEntrance(
                                                         state = entriesEntranceState,
                                                         staggerIndex = collapseFlatIndex - entriesFirstAnimatedIndex
@@ -924,18 +1046,22 @@ fun HistoryScreen(
                                                 HistoryMonthCollapseButton(
                                                     headerLabel = group.headerLabel,
                                                     onClick = {
-                                                        if (collapsingMonthKey != null) return@HistoryMonthCollapseButton
+                                                        if (activeCollapse != null || pendingCollapseAnchor != null) {
+                                                            return@HistoryMonthCollapseButton
+                                                        }
+                                                        if (expandingMonthKey == group.yearMonthKey) {
+                                                            expandingMonthKey = null
+                                                        }
                                                         val headerKey = "month_header_${group.yearMonthKey}"
                                                         val headerInfo = entriesListState.layoutInfo.visibleItemsInfo
                                                             .firstOrNull { it.key == headerKey }
                                                         val isHeaderAnchored = headerInfo != null &&
                                                                 headerInfo.index >= entriesListState.firstVisibleItemIndex
 
-                                                        if (isHeaderAnchored) {
-                                                            onToggleMonthExpand(group.yearMonthKey)
-                                                        } else {
-                                                            collapsingMonthKey = group.yearMonthKey
-                                                        }
+                                                        activeCollapse = ActiveMonthCollapse(
+                                                            monthKey = group.yearMonthKey,
+                                                            useOffscreenAnchor = !isHeaderAnchored
+                                                        )
                                                     }
                                                 )
                                             }
@@ -3929,7 +4055,10 @@ private fun HistoryMonthHeaderCard(
     val countLabel = if (entryCount == 1) "1 entry" else "$entryCount entries"
     val chevronRotation by animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "month_header_chevron_rotation"
     )
 

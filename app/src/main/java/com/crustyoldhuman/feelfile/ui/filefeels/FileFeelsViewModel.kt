@@ -148,14 +148,18 @@ class FileFeelsViewModel(
             uiControls.update { it.copy(activeCustomEmotionMenuId = null) }
             return
         }
+        val clampedName = target.label.take(MAX_CUSTOM_FEELING_NAME_LENGTH)
         uiControls.update {
             it.copy(
                 isMenuExpanded = false,
                 activeCustomEmotionMenuId = null,
                 isAddFeelingDialogVisible = true,
                 editingCustomEmotionId = target.id,
-                newFeelingName = target.label,
-                newFeelingNameError = null,
+                newFeelingName = clampedName,
+                newFeelingNameError = validateNewFeelingName(
+                    name = clampedName,
+                    excludeCustomEmotionId = target.id
+                ),
                 newFeelingCategory = target.category,
                 newFeelingIconDrawableName = CustomEmotionIconCatalog.canonicalDrawableName(target.iconDrawableName),
                 collapsedPickerCategories = emptySet(),
@@ -248,7 +252,7 @@ class FileFeelsViewModel(
         val current = uiControls.value
         if (current.isAddingFeeling) return
 
-        val trimmedName = current.newFeelingName.trim()
+        val trimmedName = current.newFeelingName.trim().take(MAX_CUSTOM_FEELING_NAME_LENGTH).trim()
         val category = current.newFeelingCategory ?: return
         val iconDrawableName = current.newFeelingIconDrawableName ?: return
         val editingId = current.editingCustomEmotionId
@@ -416,7 +420,7 @@ class FileFeelsViewModel(
     }
 
     companion object {
-        private const val MAX_CUSTOM_FEELING_NAME_LENGTH = 24
+        const val MAX_CUSTOM_FEELING_NAME_LENGTH = EmotionCatalog.MAX_CUSTOM_FEELING_NAME_LENGTH
         const val MAX_ENTRY_NOTE_LENGTH = 100
 
         fun factory(repository: FeelLogRepository): ViewModelProvider.Factory {

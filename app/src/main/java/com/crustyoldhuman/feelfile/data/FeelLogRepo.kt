@@ -194,7 +194,7 @@ class FeelLogRepository private constructor(
         category: EmotionCategory,
         iconDrawableName: String
     ): CustomEmotion? {
-        val trimmedLabel = label.trim()
+        val trimmedLabel = label.trim().take(EmotionCatalog.MAX_CUSTOM_FEELING_NAME_LENGTH).trim()
         if (trimmedLabel.isEmpty()) return null
         ensureCustomEmotionsLoaded()
 
@@ -231,7 +231,7 @@ class FeelLogRepository private constructor(
         category: EmotionCategory,
         iconDrawableName: String
     ): CustomEmotion? {
-        val trimmedLabel = label.trim()
+        val trimmedLabel = label.trim().take(EmotionCatalog.MAX_CUSTOM_FEELING_NAME_LENGTH).trim()
         if (trimmedLabel.isEmpty()) return null
         ensureCustomEmotionsLoaded()
 

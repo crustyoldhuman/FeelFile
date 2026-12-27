@@ -116,7 +116,12 @@ object HistoryHtmlImporter {
             for (i in 0 until customArray.length()) {
                 val obj = customArray.optJSONObject(i) ?: continue
                 val rawId = obj.optString("id", "").trim()
-                val label = obj.optString("label", "").trim()
+                val rawLabel = obj.optString("label", "")
+                    .replace("\r\n", " ")
+                    .replace("\n", " ")
+                    .replace("\r", " ")
+                    .trim()
+                val label = rawLabel.take(EmotionCatalog.MAX_CUSTOM_FEELING_NAME_LENGTH).trim()
                 val categoryName = obj.optString("category", "").trim()
                 val rawIconName = obj.optString("iconDrawableName", "").trim()
                 val createdAtMillis = obj.optLong("createdAtMillis", 0L)
@@ -125,7 +130,7 @@ object HistoryHtmlImporter {
                 val category = runCatching { EmotionCategory.valueOf(categoryName) }.getOrNull()
                     ?: continue
 
-                val builtInByLabel = EmotionCatalog.byLabel(label)
+                val builtInByLabel = EmotionCatalog.byLabel(rawLabel) ?: EmotionCatalog.byLabel(label)
                 if (builtInByLabel != null) {
                     if (rawId.isNotEmpty()) {
                         idRemap[rawId] = builtInByLabel.id
@@ -134,7 +139,8 @@ object HistoryHtmlImporter {
                 }
 
                 val normalizedLabel = EmotionCatalog.normalizeLabel(label)
-                val existingByLabel = customByNormalizedLabel[normalizedLabel]
+                val existingByLabel = customByNormalizedLabel[EmotionCatalog.normalizeLabel(rawLabel)]
+                    ?: customByNormalizedLabel[normalizedLabel]
                 if (existingByLabel != null) {
                     if (rawId.isNotEmpty()) {
                         idRemap[rawId] = existingByLabel.id

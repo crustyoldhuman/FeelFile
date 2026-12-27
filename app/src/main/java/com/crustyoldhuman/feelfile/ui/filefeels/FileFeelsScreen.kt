@@ -1343,6 +1343,9 @@ private fun AddNewFeelingDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val remainingNameChars =
+                    (FileFeelsViewModel.MAX_CUSTOM_FEELING_NAME_LENGTH - name.length).coerceAtLeast(0)
+
                 OutlinedTextField(
                     value = name,
                     onValueChange = onNameChange,
@@ -1350,6 +1353,25 @@ private fun AddNewFeelingDialog(
                     singleLine = true,
                     isError = nameError != null,
                     placeholder = { Text(text = "name your feeling") },
+                    trailingIcon = {
+                        Text(
+                            text = remainingNameChars.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (remainingNameChars == 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .widthIn(min = 24.dp)
+                                .semantics {
+                                    contentDescription = "$remainingNameChars characters remaining"
+                                }
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
 

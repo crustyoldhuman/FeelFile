@@ -7,6 +7,8 @@ import java.util.Locale
 
 object EmotionCatalog {
 
+    const val MAX_CUSTOM_FEELING_NAME_LENGTH = 15
+
     private val groupedSections: Map<EmotionCategory, List<List<Emotion>>> = mapOf(
         EmotionCategory.POSITIVE to listOf(
             listOf(
