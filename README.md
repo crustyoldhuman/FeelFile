@@ -61,7 +61,7 @@
 - Download the `.apk` from the Assets attached below the release message, and run the `.apk` on your android device and follow the instructions on screen.<br>
 *Note:* You must enable installation from unknown sources for whatever app you're using to open the `.apk` file. Your phone should give you a message, if not, the information how to enable unknown installation sources is easily searchable.
 
-***F-Droid Listing pending!*** Apparently F-droid doesn't accept new apps. I ask for an exception since the app is finished, but I'm not keeping my hopes up cuz I never win anything. 
+<img width="150" src="https://github.com/user-attachments/assets/2b85cd2f-a45a-46b7-abca-a2f5d06271ba" /> ***F-Droid Listing pending!*** Apparently F-droid doesn't accept new apps. I ask for an exception since the app is finished, but I'm not keeping my hopes up cuz I never win anything. 
 
 ## Building from Source
 
