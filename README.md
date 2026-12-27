@@ -49,7 +49,7 @@
 <p align=center><img width="200" src="https://github.com/user-attachments/assets/170801e3-4809-4b53-ad6c-078d055bb4a5" /></p>
 
 ### Privacy, UI & Architecture
-- **100% Local & Offline-First:** No accounts, no analytics, no internet access, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`.
+- **100% Local & Offline-First:** No accounts, no analytics, and no third-party libraries. All logs, reminders, and settings are stored locally via native SQLite and `SharedPreferences`. The F-Droid flavor requests no internet permission; the GitHub flavor uses `INTERNET` solely for rate-limited GitHub Releases update checks.
 - **Material 3 & Edge-to-Edge Design:** Dynamic color support on Android 12+, automatic light/dark themes, unified translucent cards (`0.6f` alpha), animated screen transitions, and custom vector/canvas icons.
 - **Ambient Swirl Background:** Performance-throttled (~25 FPS) animated 4-orb Lissajous background with light/dark muted palettes that automatically pauses during active scrolling/transitions and freezes when system animations are disabled.
 - **Built-In Info & License Viewer:** Accessible **FeelFile Info** dialog on the home screen featuring app details, links, and an in-app viewer for the bundled Microsoft Fluent 3D Emoji MIT license.
@@ -61,12 +61,25 @@
 - Download the `.apk` from the Assets attached below the release message, and run the `.apk` on your android device and follow the instructions on screen.<br>
 *Note:* You must enable installation from unknown sources for whatever app you're using to open the `.apk` file. Your phone should give you a message, if not, the information how to enable unknown installation sources is easily searchable. 
 
+## Building from Source
+
+Requirements: JDK 11+ and Android SDK (API 37).
+
+```bash
+# Build the F-Droid flavor (no internet permission or update checker)
+./gradlew assembleFdroidRelease
+
+# Build the GitHub flavor (includes GitHub Releases update checker)
+./gradlew assembleGithubRelease
+```
+
 ## License
 
-FeelFile is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-or-later`).
+FeelFile is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
 
-### Third-Party Assets
-- **Microsoft Fluent 3D Emoji** (`app/src/main/res/drawable-nodpi/emo_*.png`): Licensed under the MIT License. See [`FLUENT_EMOJI_LICENSE.txt`](app/src/main/assets/FLUENT_EMOJI_LICENSE.txt).
+### Assets & Third-Party Licenses
+- **Microsoft Fluent 3D Emoji** (`app/src/main/res/drawable-nodpi/emo_*.webp`): Licensed under the MIT License. See [`FLUENT_EMOJI_LICENSE.txt`](app/src/main/assets/FLUENT_EMOJI_LICENSE.txt).
+- **Filing Tone Audio** (`app/src/main/assets/FileTone.wav`): Original work by the author, licensed under `GPL-3.0-only`.
 
 ## Other Apps by crustyoldhuman
 
